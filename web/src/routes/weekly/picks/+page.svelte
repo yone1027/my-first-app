@@ -204,14 +204,26 @@
   {#if data.reference.length}
     <section class="card">
       <h2>あと一歩だった銘柄 <span class="muted">期待値の上位と、基準で落ちた理由</span></h2>
-      <div class="scroll-x">
-        <table class="stack">
-          <thead><tr>{#each columns(data.reference) as c}<th>{c}</th>{/each}</tr></thead>
+      <div class="scroll-x wide-only">
+        <table>
+          <thead><tr>{#each columns(data.reference) as c}<th class:num={typeof data.reference[0][c] === 'number'}>{c}</th>{/each}</tr></thead>
           <tbody>
-            {#each data.reference as r}<tr>{#each columns(data.reference) as c, i}<td class:num={typeof r[c] === 'number'} class:lead={i === 0} data-label={i === 0 ? undefined : c}>{cellText(c, r[c])}</td>{/each}</tr>{/each}
+            {#each data.reference as r}<tr>{#each columns(data.reference) as c}<td class:num={typeof r[c] === 'number'}>{cellText(c, r[c])}</td>{/each}</tr>{/each}
           </tbody>
         </table>
       </div>
+      <!-- スマホは1銘柄を3行に詰める(銘柄と R:R / 値段と確率 / 落ちた理由。2026-11-29) -->
+      <ul class="near narrow-only">
+        {#each data.reference as r}
+          <li>
+            <div class="near-head"><b>{cellText('銘柄', r['銘柄'])}</b><span class="rr">R:R <b>{cellText('R:R', r['R:R'])}</b></span></div>
+            <div class="muted">
+              {r['注文'] ?? '指値'} {cellText('値段', r['値段'])} ・ 約定 {cellText('約定確率', r['約定確率'])} ・ 損切り {cellText('損切り確率', r['損切り確率'])} ・ 支持線 {cellText('支持線の重なり', r['支持線の重なり'])}本
+            </div>
+            {#if r['基準で落ちた理由']}<div class="why">{r['基準で落ちた理由']}</div>{/if}
+          </li>
+        {/each}
+      </ul>
     </section>
   {/if}
 
@@ -263,7 +275,16 @@
   .facts b { font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-sub); }
   th { white-space: normal; }
+  .near { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+  .near li { background: var(--surface-alt); border-radius: var(--radius-s); padding: 10px 14px; display: grid; gap: 2px; }
+  .near-head { display: flex; justify-content: space-between; gap: 10px; align-items: baseline; }
+  .near .rr { white-space: nowrap; color: var(--text-sub); font-size: 13px; }
+  .near .rr b { font-size: 17px; color: var(--text); }
+  .near .why { font-size: 13px; color: var(--buy-fg); }
+  .narrow-only { display: none; }
   @media (max-width: 767px) {
+    .wide-only { display: none; }
+    .narrow-only { display: grid; }
     /* 銘柄ごとの表(項目 | 値)は2列のまま。項目の列を細めにして値を読みやすく */
     .kv th { width: 45%; font-weight: 400; background: transparent; }
     .kv td { white-space: normal; }

@@ -164,6 +164,21 @@
     return VERDICT_VARS[verdict && VERDICT_VARS[verdict] ? verdict : 'unknown'];
   }
 
+  /** 判定のもとになったシグナル: 判定と同じ向きで、いちばん新しいもの。
+   *  判定は直近のシグナルで決め(売りを優先)、局面は今の状態なので、2つが食い違うことがある
+   *  (例: 10/30 に売り②が出て判定は売り、今週は買い③の局面。TechnicalAnalysis の決まり)。 */
+  function basisOf(key: string, verdict: string | null | undefined) {
+    const result = detail?.methods[key];
+    if (!result || !verdict) return null;
+    let best: { date: string | null; name: string | null } | null = null;
+    for (const [, r] of parts(result)) {
+      for (const sig of r.signals) {
+        if (sig.direction === verdict && (!best || (sig.date ?? '') > (best.date ?? ''))) best = sig;
+      }
+    }
+    return best;
+  }
+
   /** フラッグ/ペナントは2つの結果を並べる(§5.4)。 */
   function parts(result: MethodResult | Record<string, MethodResult>): [string, MethodResult][] {
     if (result && 'verdict' in result) return [['', result as MethodResult]];
@@ -298,12 +313,17 @@
               <div class="detail">
                 <div class="phases">
                   {#each data.methods as m}
+                    {@const basis = basisOf(m.key, row.v[m.key]?.[0])}
                     <div class="ph">
                       <span class="ph-name">{m.label}{#if m.timeframe}<small>{m.timeframe}</small>{/if}</span>
                       <Tag verdict={row.v[m.key]?.[0]} />
-                      <span class="ph-text">{row.v[m.key]?.[1] ?? ''}</span>
+                      <span class="ph-text">
+                        <span class="ph-label">局面</span>{row.v[m.key]?.[1] ?? '—'}
+                        {#if basis}<br /><span class="ph-label">判定のもと</span>{dateShort(basis.date)} {basis.name}{/if}
+                      </span>
                     </div>
                   {/each}
+                  <p class="muted">判定は直近のシグナルで決め、売りと買いの両方があるときは売りを優先します。局面は今の状態です。そのため、判定と局面の向きが違うことがあります。</p>
                 </div>
 
                 {#if !detail}
@@ -458,6 +478,8 @@
   .ph-name { font-weight: 700; font-size: 13px; }
   .ph-name small { display: block; font-weight: 400; color: var(--text-muted); font-size: 11.5px; }
   .ph-text { color: var(--text-sub); font-size: 13px; }
+  .ph-label { display: inline-block; min-width: 5.5em; color: var(--text-muted); font-size: 12px; }
+  .phases > p { margin: 2px 0 0; }
   .detail h3 { margin: 6px 0 0; }
   .part { background: var(--surface); border-radius: var(--radius-s); padding: 10px 14px; }
   .part p { margin: 0 0 6px; }

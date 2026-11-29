@@ -15,6 +15,7 @@ from datetime import date, datetime
 from pathlib import Path
 
 from ... import config
+from ...readers.market import NUMERIC
 from . import indicators, investors, topix, turnover, valuation, weeks as weeks_mod
 
 log = logging.getLogger("stockportal.aggregate")
@@ -131,22 +132,30 @@ def merge_by_week(previous: Path, fresh: list[dict], recomputed: list[dict]) -> 
     with previous.open(encoding="utf-8", newline="") as fh:
         for row in csv.DictReader(fh):
             if row["week_end"] not in redone:
-                kept.append({k: (None if v == "" else _restore(v)) for k, v in row.items()})
+                kept.append({k: (None if v == "" else _restore(k, v)) for k, v in row.items()})
     merged = kept + fresh
     merged.sort(key=lambda r: (r["week_end"], str(r.get("scope", "")), str(r.get("s33", ""))))
     return merged
 
 
-def _restore(value: str):
-    """CSV から読み戻すときに、数に見えるものは数にする。"""
-    try:
-        return int(value)
-    except ValueError:
-        pass
-    try:
-        return float(value)
-    except ValueError:
-        return value
+def _restore(column: str, value: str):
+    """CSV から読み戻すときに、数の列だけを数にする(読み元 ``readers/market.py`` と同じ列)。
+
+    以前は数に見えるものを全部数にしていたため、業種コード ``0050``(水産・農林業)が ``50`` になり、
+    業種の一覧に名前のない「50」の行が出ていた(2026-11-29 に修正)。
+    """
+    if column == "s33":
+        # 以前の書き出しで 0 が落ちたコード(50 → 0050)を直す
+        return value.zfill(4) if value.isdigit() else value
+    if column in NUMERIC:
+        try:
+            return int(value)
+        except ValueError:
+            try:
+                return float(value)
+            except ValueError:
+                return value
+    return value
 
 
 def publish(portal_data: Path, files: dict[str, list[dict]], manifest: dict) -> None:

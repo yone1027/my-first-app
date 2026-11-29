@@ -49,3 +49,19 @@ def test_large_loss_at_the_head_is_rejected():
     # キャッシュが短くなった(例: 3年分しかない)ときは止める
     before = weeks("2016-10-03", 521)
     assert "古い週" in check_weeks(before, before[-156:])
+
+
+def test_merge_keeps_sector_codes_as_text(tmp_path):
+    """業種コードの先頭の 0 を落とさない。以前に落ちた 50 は 0050 に直す(2026-11-29)。"""
+    from stockportal.batch.aggregate.__main__ import merge_by_week
+
+    previous = tmp_path / "turnover.csv"
+    previous.write_text(
+        "week_end,scope,s33,turnover_yen,n_codes\n"
+        "2026-11-13,all,0050,100,3\n"
+        "2026-11-20,all,50,200,4\n",
+        encoding="utf-8",
+    )
+    merged = merge_by_week(previous, [], [])
+    assert [r["s33"] for r in merged] == ["0050", "0050"]
+    assert merged[1]["turnover_yen"] == 200 and merged[1]["n_codes"] == 4
