@@ -73,6 +73,12 @@
     return datesInText(text).replace(/^注文の有効期間:\s*/, '');
   }
 
+  /** 結論の段に出す有効期間(11/30〜12/4)。 */
+  function validityShort(v: { start?: string; end?: string; text?: string }): string {
+    if (v.start && v.end) return `${monthDay(v.start)}〜${monthDay(v.end)}`;
+    return validityText(v).split('(')[0];
+  }
+
   /** Markdown の表を読むときに % を外して数にしているので、表示で付け直す(§7.2)。 */
   const PERCENT_COLUMNS = new Set([
     '終値から', '下がる確率', '約定後の損切り確率', '約定時の期待', '注文の期待',
@@ -94,31 +100,30 @@
 <CardState error={failure} />
 
 {#if data}
-  <section class="card">
-    <h2>注文の前提</h2>
-    {#if data.header.validity}
-      <p><strong>注文の有効期間:</strong> {validityText(data.header.validity)}</p>
-    {/if}
+  <!-- 結論を最初に(2026-11-29 レイアウト案1・本 第1章 No.03 の視線誘導) -->
+  <section class="card hero" class:rest={data.picks.length === 0}>
+    <div>
+      <p class="eyebrow">来週の推奨銘柄 ・ 基準日 {monthDayWeekday(data.date)}</p>
+      {#if data.picks.length === 0}
+        <p class="verdict">今週は見送り</p>
+        <p class="sub">基準を満たす銘柄がなかったため、今週の推奨銘柄はありません。件数を揃えるために基準は緩めません。</p>
+      {:else}
+        <p class="verdict">{data.picks.length} 銘柄</p>
+        <p class="sub">{data.picks.map((p) => `${p.code} ${p.name}`).join('、')}</p>
+      {/if}
+    </div>
+    <div class="facts">
+      {#if data.header.validity}<div><small>注文の有効期間</small><b>{validityShort(data.header.validity)}</b></div>{/if}
+      <div><small>前提を満たした銘柄</small><b>{int(data.header.universe)}</b></div>
+      <div><small>推奨</small><b>{data.picks.length} 件</b></div>
+    </div>
     {#if data.header.validity_calendar}
       <p class="notice notice--warn">
         取引カレンダーでは {monthDay(data.header.validity_calendar.start)}〜{monthDay(data.header.validity_calendar.end)} です。
         表示は分析の出力(md)に合わせています。
       </p>
     {/if}
-    {#if data.header.settlement}<p><strong>決済:</strong> {data.header.settlement}</p>{/if}
-    <p class="sub">
-      前提を満たした銘柄 {int(data.header.universe)} / 計画 {int(data.header.plans)} 件
-    </p>
-    <div class="row" style="gap: 6px">
-      {#each data.header.criteria_badges as badge}<span class="badge">{badge}</span>{/each}
-    </div>
-    {#if data.header.model}<p class="muted">{datesInText(data.header.model)}</p>{/if}
-    <Cautions />
   </section>
-
-  {#if data.picks.length === 0}
-    <section class="card"><h2>今週は見送り</h2><p class="sub">基準を満たす銘柄がなかったため、今週の推奨銘柄はありません。件数を揃えるために基準は緩めません。</p></section>
-  {/if}
 
   {#each data.picks as p}
     {@const o = order(p)}
@@ -198,7 +203,7 @@
 
   {#if data.reference.length}
     <section class="card">
-      <h2>参考: 期待値の上位の銘柄と、基準で落ちた理由</h2>
+      <h2>あと一歩だった銘柄 <span class="muted">期待値の上位と、基準で落ちた理由</span></h2>
       <div class="scroll-x">
         <table class="stack">
           <thead><tr>{#each columns(data.reference) as c}<th>{c}</th>{/each}</tr></thead>
@@ -209,6 +214,19 @@
       </div>
     </section>
   {/if}
+
+  <details class="card fold">
+    <summary><h2>注文の前提と選び方の条件</h2></summary>
+    {#if data.header.validity}
+      <p><strong>注文の有効期間:</strong> {validityText(data.header.validity)}</p>
+    {/if}
+    {#if data.header.settlement}<p><strong>決済:</strong> {data.header.settlement}</p>{/if}
+    <p class="sub">前提を満たした銘柄 {int(data.header.universe)} / 計画 {int(data.header.plans)} 件</p>
+    <div class="chips">
+      {#each data.header.criteria_badges as badge}<span class="badge">{badge}</span>{/each}
+    </div>
+    {#if data.header.model}<p class="muted">{datesInText(data.header.model)}</p>{/if}
+  </details>
 
   {#if data.limits.bullets.length || data.limits.table.length}
     <section class="card">
@@ -226,10 +244,23 @@
       {/if}
     </section>
   {/if}
+
+  <Cautions />
 {/if}
 
 <style>
-  .badge { background: var(--surface-alt); border: 1px solid var(--border-strong); border-radius: 999px; padding: 3px 10px; font-size: 12px; }
+  .badge { background: var(--surface-alt); border-radius: 999px; padding: 4px 12px; font-size: 12px; color: var(--text-sub); }
+  .hero { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--gap) var(--gap-l); align-items: center; }
+  .hero.rest { grid-template-columns: 64px minmax(0, 1fr) auto; }
+  .hero.rest::before { content: '休'; width: 64px; height: 64px; border-radius: 50%; background: var(--accent-soft); color: var(--accent); display: grid; place-items: center; font-weight: 800; font-size: 26px; }
+  .hero .notice { grid-column: 1 / -1; margin: 0; }
+  .eyebrow { margin: 0; font-size: 12px; color: var(--text-muted); }
+  .verdict { margin: 2px 0 4px; font-size: 32px; font-weight: 800; line-height: 1.25; }
+  .hero .sub { margin: 0; }
+  .facts { display: grid; grid-template-columns: repeat(3, auto); gap: 8px; }
+  .facts div { background: var(--surface-alt); border-radius: var(--radius-s); padding: 8px 14px; }
+  .facts small { display: block; font-size: 12px; color: var(--text-muted); }
+  .facts b { font-size: 17px; font-variant-numeric: tabular-nums; white-space: nowrap; }
   label { display: inline-flex; align-items: center; gap: 4px; font-size: 12px; color: var(--text-sub); }
   th { white-space: normal; }
   @media (max-width: 767px) {
@@ -237,5 +268,12 @@
     .kv th { width: 45%; font-weight: 400; background: transparent; }
     .kv td { white-space: normal; }
     label { font-size: 14px; }
+    .hero, .hero.rest { grid-template-columns: minmax(0, 1fr); }
+    .hero.rest { grid-template-columns: 52px minmax(0, 1fr); column-gap: 14px; }
+    .hero.rest::before { width: 52px; height: 52px; font-size: 22px; }
+    .hero.rest .facts { grid-column: 1 / -1; }
+    .verdict { font-size: 26px; }
+    .facts { grid-template-columns: 1fr 1fr; }
+    .facts div:first-child { grid-column: 1 / -1; }
   }
 </style>

@@ -17,7 +17,9 @@
         { key: 'text_sub', label: '文字(副)' },
         { key: 'text_muted', label: '文字(薄い)' },
         { key: 'border', label: '罫線' },
-        { key: 'border_strong', label: '罫線(濃い)' }
+        { key: 'border_strong', label: '罫線(濃い)' },
+        { key: 'accent', label: '強調(選んでいるメニュー・ボタン)' },
+        { key: 'accent_soft', label: '強調(薄い地)' }
       ]
     },
     {
@@ -56,7 +58,8 @@
     ['食い違い', 'conflict_bg', 'conflict_fg'],
     ['本文', 'bg', 'text'],
     ['副の文字', 'bg', 'text_sub'],
-    ['薄い文字', 'bg', 'text_muted']
+    ['薄い文字', 'bg', 'text_muted'],
+    ['強調(白い文字)', 'accent', 'surface']
   ];
 
   let theme = $state<Theme>({});

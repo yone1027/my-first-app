@@ -99,23 +99,21 @@
   });
 </script>
 
-<HierarchyNav at={1} {period} />
-<div class="row" style="margin: 10px 0">
+<div class="page-head">
   <h1>お金の流れ: 日本市場</h1>
   <div class="grow"></div>
   <PeriodPicker {period} onpick={(next: string) => goto(`/market?period=${next}`)} />
 </div>
+<HierarchyNav at={1} {period} />
 
 <CardState error={failure} />
 
 {#if data}
-  <Cautions extra={['売買代金の集計は ETF・REIT と TOKYO PRO MARKET を除く。東証が公表する売買代金とは一致しない']} />
-
   <!-- (1) 量: 売買代金 -->
   <section class="card">
     <h2>1. 量 — 今どれだけお金が入っているか</h2>
     <div class="row" style="gap: 28px">
-      <div><div class="muted">直近の週({weekRange(data.as_of_week.start, data.as_of_week.end)})</div><strong style="font-size: 22px">{cho(data.turnover.latest)}</strong></div>
+      <div><div class="muted">直近の週({weekRange(data.as_of_week.start, data.as_of_week.end)})</div><strong class="big">{cho(data.turnover.latest)}</strong></div>
       <div><div class="muted">13週平均</div>{cho(data.turnover.avg13)}</div>
       <div><div class="muted">13週平均との比</div>{dec(data.turnover.ratio13, 2)}倍</div>
       <div><div class="muted">期間の中での位置</div>{rank(data.turnover.percentile)} / 100</div>
@@ -130,7 +128,7 @@
     <div class="bar">
       {#each data.allocation as a}
         {#if a.share_latest}
-          <div class="seg" style="width: {a.share_latest}%; background: var(--{a.segment})" title="{SEGMENT_LABEL[a.segment]} {pct(a.share_latest)}"></div>
+          <div class="part" style="width: {a.share_latest}%; background: var(--{a.segment})" title="{SEGMENT_LABEL[a.segment]} {pct(a.share_latest)}"></div>
         {/if}
       {/each}
     </div>
@@ -199,12 +197,14 @@
       {/each}
     </div>
   </section>
+
+  <Cautions extra={['売買代金の集計は ETF・REIT と TOKYO PRO MARKET を除く。東証が公表する売買代金とは一致しない']} />
 {/if}
 
 <style>
-  .bar { display: flex; height: 26px; border-radius: 4px; overflow: hidden; background: var(--surface-alt); }
-  .seg { height: 100%; }
+  .bar { display: flex; height: 26px; border-radius: var(--pill); overflow: hidden; background: var(--surface-alt); }
+  .part { height: 100%; }
   .swatch { width: 12px; height: 12px; border-radius: 3px; display: inline-block; }
   .indicators { display: grid; grid-template-columns: repeat(auto-fit, minmax(240px, 1fr)); gap: var(--gap); }
-  .indicator { border: 1px solid var(--border); border-radius: var(--radius); padding: 10px; }
+  .indicator { background: var(--surface-alt); border-radius: var(--radius-s); padding: 12px 14px; }
 </style>

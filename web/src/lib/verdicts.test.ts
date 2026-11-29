@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import type { VerdictRow } from './api';
-import { buyCount, compare, DEFAULT_FILTERS, filter, PAGE_SIZE, RANK, sortKey } from './verdicts';
+import { buyCount, compare, DEFAULT_FILTERS, filter, PAGE_SIZE, RANK, sortKey, sortKeyFor } from './verdicts';
 
 function row(partial: Partial<VerdictRow> & { v: VerdictRow['v'] }): VerdictRow {
   return {
@@ -71,5 +71,20 @@ describe('絞り込み(§8.6)', () => {
 
   it('1ページは50行', () => {
     expect(PAGE_SIZE).toBe(50);
+  });
+});
+
+describe('並び順(2026-11-29 買いの数が多い順を追加)', () => {
+  const two = row({ code: '1111', market_cap_oku: 100, v: { ...ALL_NEUTRAL, macd: ['buy', null], 'bollinger-bands': ['buy', null] } });
+  const one = row({ code: '2222', market_cap_oku: 900, v: { ...ALL_NEUTRAL, granville: ['buy', null] } });
+  const sorted = (mode: 'buys' | 'methods') =>
+    [one, two].sort((a, b) => compare(sortKeyFor(a, mode), sortKeyFor(b, mode))).map((r) => r.code);
+
+  it('買いの数が多い順では、買いが2つの銘柄が先', () => {
+    expect(sorted('buys')).toEqual(['1111', '2222']);
+  });
+
+  it('手法の判定の順では、グランビルが買いの銘柄が先(これまでの並び)', () => {
+    expect(sorted('methods')).toEqual(['2222', '1111']);
   });
 });

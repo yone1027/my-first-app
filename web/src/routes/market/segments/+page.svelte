@@ -84,17 +84,16 @@
   });
 </script>
 
-<HierarchyNav at={2} {period} />
-<div class="row" style="margin: 10px 0">
+<div class="page-head">
   <h1>お金の流れ: 市場区分</h1>
   <div class="grow"></div>
   <PeriodPicker {period} onpick={(next: string) => goto(`/market/segments?period=${next}`)} />
 </div>
+<HierarchyNav at={2} {period} />
 
 <CardState error={failure} />
 
 {#if data}
-  <Cautions />
 
   <section class="card">
     <h2>区分ごとのシェアと評価</h2>
@@ -162,6 +161,8 @@
       title={`主体別売買動向 — ${SEGMENT_LABEL[picked]}`}
     />
   {/if}
+
+  <Cautions />
 {/if}
 
 <style>

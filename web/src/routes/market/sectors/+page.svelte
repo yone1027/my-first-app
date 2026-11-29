@@ -47,15 +47,14 @@
   );
 </script>
 
-<HierarchyNav at={3} {period} {scope} />
-<div class="row" style="margin: 10px 0">
+<div class="page-head">
   <h1>お金の流れ: 業種(33業種)</h1>
   <div class="grow"></div>
   <PeriodPicker {period} onpick={(next: string) => goto(`/market/sectors?period=${next}&scope=${scope}`)} />
 </div>
+<HierarchyNav at={3} {period} {scope} />
 
-<div class="row" style="margin-bottom: 10px; gap: 6px">
-  <span class="muted">対象</span>
+<div class="seg scopes" role="group" aria-label="対象の市場">
   {#each ['all', 'prime', 'standard', 'growth'] as key}
     <button type="button" aria-pressed={scope === key} onclick={() => goto(`/market/sectors?period=${period}&scope=${key}`)}>
       {SEGMENT_LABEL[key]}
@@ -66,8 +65,6 @@
 <CardState error={failure} />
 
 {#if data}
-  <Cautions />
-
   <section class="card">
     <h2>要約</h2>
     <p>
@@ -144,6 +141,8 @@
     </div>
     <p class="muted">業種を押したときの動き(④銘柄の段)は未決。初版では何も起きない。</p>
   </section>
+
+  <Cautions />
 {/if}
 
 <style>
@@ -153,4 +152,5 @@
   .meter { position: relative; display: inline-block; width: 80px; height: 10px; background: var(--surface-alt); border-radius: 2px; }
   .meter .fill { position: absolute; top: 0; height: 100%; border-radius: 2px; }
   tr.divider td { border-top: 2px dotted var(--border-strong); }
+  .scopes { margin: 10px 0 var(--gap); }
 </style>
