@@ -42,7 +42,8 @@ export const DEFAULT_FILTERS: Filters = {
   capMax: null
 };
 
-/** 「買い」判定の数。食い違いも買いに数える(2026-09-26 確定)。表には出さない。 */
+/** 「買い」判定の数。食い違いも買いに数える(2026-09-26 確定)。
+ *  2026-11-29 から表にも出し、多い順に並べられる(ユーザーの決定で R2 を改めた)。 */
 export function buyCount(row: VerdictRow): number {
   let n = 0;
   for (const key of METHOD_KEYS) {
@@ -57,6 +58,18 @@ export function sortKey(row: VerdictRow): number[] {
   const parts = METHOD_KEYS.map((key) => RANK[row.v[key]?.[0] ?? 'unknown'] ?? 2);
   parts.push(-(row.market_cap_oku ?? 0));
   return parts;
+}
+
+/** 並び順。'buys' は買いの数が多い順(同じ数の中は手法の判定の順)、'methods' は手法の判定の順。 */
+export type SortMode = 'buys' | 'methods';
+export const SORT_MODES: { value: SortMode; label: string }[] = [
+  { value: 'buys', label: '買いの数が多い順' },
+  { value: 'methods', label: '手法の判定の順' }
+];
+
+export function sortKeyFor(row: VerdictRow, mode: SortMode): number[] {
+  const key = sortKey(row);
+  return mode === 'buys' ? [-buyCount(row), ...key] : key;
 }
 
 export function compare(a: number[], b: number[]): number {

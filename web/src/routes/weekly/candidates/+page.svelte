@@ -62,12 +62,10 @@
     <p class="sub">
       選び方: 週足パーフェクトオーダー、直近1週の反発・上抜け、損切りは支持線の 0.5% 下、リワードは一律 +10%。
     </p>
-    <Cautions extra={['リスクの小さい銘柄が上位に来やすい偏りがある。リスクリワードは期待値ではない']} />
-    <div class="row" style="gap: 6px; margin-top: 10px">
-      <span class="muted">手法</span>
-      <button type="button" aria-pressed={method === ''} onclick={() => (method = '')}>すべて</button>
+    <div class="chips" role="group" aria-label="手法" style="margin-top: 10px">
+      <button type="button" class="chip" aria-pressed={method === ''} onclick={() => (method = '')}>すべて</button>
       {#each data.method_filters as f}
-        <button type="button" aria-pressed={method === f.key} onclick={() => (method = f.key)}>{f.label}</button>
+        <button type="button" class="chip" aria-pressed={method === f.key} onclick={() => (method = f.key)}>{f.label}</button>
       {/each}
     </div>
   </section>
@@ -120,4 +118,6 @@
     {/if}
     <p class="muted">並び順はリスクリワードの大きい順。同じ銘柄が複数の手法で候補になったときは、手法ごとに別の行で出す。</p>
   </section>
+
+  <Cautions extra={['リスクの小さい銘柄が上位に来やすい偏りがある。リスクリワードは期待値ではない']} />
 {/if}

@@ -22,7 +22,7 @@ def test_theme_has_every_colour_the_screen_needs():
         "bg", "surface", "text", "text_sub", "text_muted", "border", "font_family",
         "buy_bg", "buy_fg", "sell_bg", "sell_fg", "neutral_bg", "neutral_fg",
         "unknown_bg", "unknown_fg", "conflict_bg", "conflict_fg",
-        "prime", "standard", "growth",
+        "prime", "standard", "growth", "accent", "accent_soft",
     ):
         assert key in theme, key
     assert len(theme["investors"]) == 6  # 主体は6つ

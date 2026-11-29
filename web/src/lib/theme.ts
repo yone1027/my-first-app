@@ -19,6 +19,8 @@ export const CSS_VARS: Record<string, string> = {
   border: '--border',
   border_strong: '--border-strong',
   font_family: '--font-family',
+  accent: '--accent',
+  accent_soft: '--accent-soft',
   buy_bg: '--buy-bg',
   buy_fg: '--buy-fg',
   sell_bg: '--sell-bg',

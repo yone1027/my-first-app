@@ -4,8 +4,7 @@
   let { period = '13w', onpick = (_: string) => {} } = $props();
 </script>
 
-<div class="row" style="gap: 6px">
-  <span class="muted">期間(次の画面にも引き継ぐ)</span>
+<div class="seg" role="group" aria-label="期間(次の画面にも引き継ぐ)" title="期間(次の画面にも引き継ぐ)">
   {#each PERIODS as p}
     <button type="button" aria-pressed={period === p.key} onclick={() => onpick(p.key)}>{p.label}</button>
   {/each}

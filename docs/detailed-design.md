@@ -1,6 +1,6 @@
 # 株価ポータル 詳細設計書(草案)
 
-- 版: 草案 v0.14(2026-10-31)
+- 版: 草案 v0.15(2026-11-29)
 - 変更履歴
   - v0.1 作成
   - v0.2 スプリント1の確定作業(1)。技術スタック(§2)を確定し、この Mac の実測(§2.1)と採用しなかった案(§2.2)を追記。判定ラベルの正本を `verdicts.csv` に確定し実測値に差し替え(§7.1)、売買代金の集計範囲を確定(§6.4)、`period` の既定を `13w` に、業種の太字を上位3と下位3に(§5.2・§5.6)。§12.3 を「確認してほしいこと」から「決定・反映済み」に書き換えた
@@ -15,6 +15,7 @@
   - v0.11 選定基準の札に、本書どおりの基準(`chart_levels_only`・`min_risk_atrd`・`exclude_disc_in_hold`、上限 99 は札にしない)を追加(§7.2)
   - v0.13 クラウド版(Cloudflare Pages)を追加(§13)。週次の処理に手順5 `publish` を足した
   - v0.14 launchd から動く `publish` が node を見つけられず失敗した(10/24・10/31)。`install.sh` が週次のジョブの PATH に node の場所を書き込むようにした(§13.3)
+  - v0.15 画面の見た目とレイアウトを作り直した(基本設計書 v0.14)。左のメニュー・下のタブバー・今週のまとめ(`/`)・判定表の1行の一覧と買いの数の並べ替え・書体の同梱・色の `accent` を足した(§8.1・§8.2・§8.6・§8.9)
   - v0.12 株式分割の直後に J-Quants の `MktCap` が分割の比率を二重にかけた値になることへの備えを、PER の時価総額に足した(§6.6)。`to=` が同じキャッシュが複数あるときは範囲の長いものを読むようにした(§6.1)
 - もとにした文書
   - 基本設計書 [docs/basic-design.md](basic-design.md) v0.8
@@ -897,13 +898,14 @@ jquants_fins_per_minute = 60
 
 | URL | ファイル | 画面 |
 |---|---|---|
-| `/` | `routes/+page.ts` | `/market` へ移す |
+| `/` | `routes/+page.svelte` | G-10 今週のまとめ(2026-11-29。それまでは `/market` へ移していた) |
 | `/market` | `routes/market/+page.svelte` | G-11 |
 | `/market/segments` | `routes/market/segments/+page.svelte` | G-12 |
 | `/market/sectors` | `routes/market/sectors/+page.svelte` | G-13 |
 | `/weekly/verdicts` | `routes/weekly/verdicts/+page.svelte` | G-21 |
 | `/weekly/picks` | `routes/weekly/picks/+page.svelte` | G-22 |
 | `/weekly/candidates` | `routes/weekly/candidates/+page.svelte` | G-23 |
+| `/weekly/evaluation` | `routes/weekly/evaluation/+page.svelte` | G-24 |
 | `/settings` | `routes/settings/+page.svelte` | G-30(2026-09-26 追加) |
 | 上にない URL | `routes/+error.svelte` | G-90 |
 
@@ -914,6 +916,20 @@ jquants_fins_per_minute = 60
   - 選んだ主体は、G-12 の中で区分を切り替えても残す(同じ画面の中の状態なので残る)。
 
 ### 8.2 部品の一覧(`lib/components/`)
+
+**2026-11-29 の作り直しで、画面の枠は次の部品になった。** 下の表は最初の設計の名前で、実際のファイル名とは一部違う。
+
+| 部品 | 役目 |
+|---|---|
+| `routes/+layout.svelte` | 960px 以上は `Sidebar` と本文の2列。それより狭いと `TopBar`・本文・`TabBar`。`/api/status` を1回だけ読み、`lib/status.svelte.ts` の `shared` に置く |
+| `Sidebar` | 左のメニュー。項目は `lib/nav.ts` の `NAV_GROUPS`。移るとき `period`・`date` を引き継ぐ(`navHref`)。下の端にデータの時点と設定 |
+| `TopBar` / `TabBar` | スマホ・タブレットの上の帯(名前・設定・検索・時点)と、下に固定したタブバー(`TAB_BAR` の5つ) |
+| `Finder` | 銘柄の検索(それまでのヘッダーから切り出した) |
+| `WeeklyTabs` | 週次の見出し: ページ名・件数・基準日の ‹ 一覧 ›。推奨銘柄だけ G-22 ⇄ G-24 の切り替え |
+| `HierarchyNav` / `PeriodPicker` | 市場概況の階層ナビと期間(どちらも丸い切り替えの形 `.seg`) |
+
+- 書体 M PLUS Rounded 1c は `@fontsource/m-plus-rounded-1c`(400・700・800)を画面に同梱する。外部(Google Fonts)には取りに行かない。
+- 共通の形は `lib/app.css` にまとめる: カード(角 18px・薄い影・枠なし)、`.chip`(絞り込みのチップ)、`.seg`(丸い切り替え)、`.page-head`(ページの見出しの段)、`.big`(大きな数字)。余白は 8 / 16 / 28px の3段。
 
 | 部品 | 使う画面 | 役目 |
 |---|---|---|
@@ -950,6 +966,7 @@ jquants_fins_per_minute = 60
 | G-21 | `/api/weekly/dates`、`/api/weekly/{date}/verdicts`、根拠を開いたとき `/api/weekly/{date}/verdicts/{code}` | 基準日を変えたとき。絞り込みでは呼ばない |
 | G-22 | `/api/weekly/dates`、`/api/weekly/{date}/picks` | 基準日を変えたとき |
 | G-23 | `/api/weekly/dates`、`/api/weekly/{date}/candidates` | 基準日を変えたとき |
+| G-10 | `/api/weekly/latest/picks`、`/api/market/japan?period=13w`、`/api/weekly/evaluation`、`/api/weekly/latest/verdicts`、`/api/weekly/latest/candidates` | 開いたときだけ。`tryGet` でカードごとに読み、1つ失敗しても他は出す |
 
 - 取った応答は、画面の中で URL ごとに持っておく(同じ期間に戻ったときに呼び直さない)。ページを再読み込みしたら捨てる。
 
@@ -996,11 +1013,13 @@ jquants_fins_per_minute = 60
 全行(約1,000行)を受け取り、条件が変わるたびに次を計算する。1秒以内(基本設計書 §9)は、この件数なら十分に間に合う。
 
 1. **絞り込み**(すべて AND)
-   - 買い判定の数: 行ごとに、5つの手法の判定が `buy` **または `conflict`** の数を数える(2026-09-26 決定。`conflict` はフラッグとペナントが逆を向いた状態で、片方は `buy` のため)。選んだ数以上の行を残す。**この数は表に出さない**(R1・R2)。この数での並べ替えも置かない(2026-09-26 決定)。
+   - 買い判定の数: 行ごとに、5つの手法の判定が `buy` **または `conflict`** の数を数える(2026-09-26 決定。`conflict` はフラッグとペナントが逆を向いた状態で、片方は `buy` のため)。選んだ数以上の行を残す。2026-11-29 から、この数を各行に出す(`buyCount`。要件 R2 を改めた)。
    - 手法 + 判定 + 局面: 選んだ手法の判定と局面が、選んだものに一致する行を残す。局面の選択肢は、その基準日の全行から、選んだ手法の局面を集めて作る。
    - 市場・業種: 一致。
    - 時価総額: 下限以上・上限以下。
-2. **並べ替え**(固定。基本設計書 §5.4 (3))
+2. **並べ替え**(基本設計書 §5.4 (3))。2026-11-29 から2つから選ぶ(`SortMode`。既定 `'buys'`)
+   - `'buys'`(買いの数が多い順): キー = `[−buyCount, …下の手法の判定の順のキー]`(`sortKeyFor`)。
+   - `'methods'`(手法の判定の順。それまでの固定の並び):
    - 並べ替えのキー = `[rank(granville), rank(earnings-breakout), rank(flag-pennant), rank(bollinger-bands), rank(macd), −market_cap_oku]`。
    - `rank`: `buy`=0、`neutral`=1、`unknown`=2、`conflict`=2、`sell`=3(2026-09-26 確定)。
    - `conflict` は絞り込みでは `buy` として数えるが(上の 1)、並べ替えでは `unknown` と同じ位置に置く。絞り込みは「買いの証拠がいくつあるか」で行を拾う条件、並べ替えは「確かな買い」を上に並べるためのもので、役割が違う(基本設計書 §5.4 (3))。
@@ -1024,7 +1043,9 @@ jquants_fins_per_minute = 60
 ### 8.9 スマホの表示
 - 切り替えの横幅は 768px(CSS の `@media (max-width: 767px)`。2026-09-26 確定)。
 - 押せるものは高さ 44px 以上。
-- G-21 の判定表は、スマホでは局面の行を出さず、判定のラベルだけにする(基本設計書 §4.2)。
+- G-21 の判定表は、1銘柄を2行(名前と買いの数 / 5つの丸)にする。局面は行を開いたときだけ出す(基本設計書 §4.2・§5.4 (3))。
+- 960px 未満では下のタブバーを `position: fixed` で出す。本文の下に 96px の余白をとり、最後の行がタブバーに隠れないようにする。
+- どの画面も、横幅 390px で横にはみ出す要素がないことを確かめる(2026-11-29。グリッドの列は `minmax(0, 1fr)` にし、長い英数字の文は `overflow-wrap: anywhere` で折り返す)。
 
 ---
 

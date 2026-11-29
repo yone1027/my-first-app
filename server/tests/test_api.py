@@ -17,7 +17,7 @@ def test_unknown_api_is_404(client):
 
 def test_theme_is_served_from_the_config(client):
     theme = client.get("/api/theme").json()
-    assert theme["buy_fg"] == "#B1442A"      # コントラスト比のため画面案から変えた値
+    assert theme["buy_fg"] == "#B5432F"      # 「やわらか」の配色(コントラスト比 4.5 以上)
     assert len(theme["investors"]) == 6
 
 
