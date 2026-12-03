@@ -1,7 +1,7 @@
 """FastAPI の組み立て(詳細設計書 §5.1)。
 
 1. 接続元の制限のミドルウェア(§9.1)
-2. API のルーター(``/api/...``)。受け付けるのは GET だけ
+2. API のルーター(``/api/...``)。受け付けるのは GET だけ(例外は ``/api/sim/*``。§14.4)
 3. 画面の配信。``web/build/`` の静的ファイル。当たらない URL には ``index.html``
 """
 
@@ -15,7 +15,7 @@ from fastapi.middleware.gzip import GZipMiddleware
 from fastapi.responses import FileResponse, JSONResponse, Response
 
 from . import config, errors
-from .api import market, search, status, weekly
+from .api import market, search, sim, status, weekly
 from .deps import Services
 from .security import LocalOnlyMiddleware
 
@@ -39,8 +39,9 @@ def create_app(cfg: config.Config | None = None, web_build: Path | None = None) 
 
     @app.middleware("http")
     async def only_get(request: Request, call_next):
-        """API は GET だけ。書き込む API は作らない(§9.1)。"""
-        if request.method not in ("GET", "HEAD"):
+        """API は GET だけ。例外は買いシミュレーションの取り次ぎ(§9.1・§14.4)。"""
+        sim_write = request.url.path.startswith("/api/sim/") and request.method in ("POST", "PATCH")
+        if request.method not in ("GET", "HEAD") and not sim_write:
             return JSONResponse({"error": "method_not_allowed"}, status_code=405)
         response = await call_next(request)
         # すべての応答に付ける(基本設計書 §9)
@@ -52,6 +53,7 @@ def create_app(cfg: config.Config | None = None, web_build: Path | None = None) 
     app.include_router(market.router)
     app.include_router(weekly.router)
     app.include_router(search.router)
+    app.include_router(sim.router)
     errors.install(app)
 
     @app.get("/api/{rest:path}", include_in_schema=False)

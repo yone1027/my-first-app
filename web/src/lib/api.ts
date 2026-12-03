@@ -1,6 +1,13 @@
-/** API の呼び出し(詳細設計書 §5)。受け付けるのは GET だけ。 */
+/** API の呼び出し(詳細設計書 §5)。書き込むのは買いシミュレーションの /api/sim/* だけ(§14.3)。 */
 
-export type ApiError = { error: string; detail?: string; latest?: string; file?: string };
+export type ApiError = {
+  error: string;
+  detail?: string;
+  latest?: string | null;
+  file?: string;
+  fields?: Record<string, string>; // 入力のチェックに通らなかった欄(§14.3)
+  order?: SimOrder; // ほかの端末で先に直されていたときの、今の記録
+};
 
 export class ApiFailure extends Error {
   constructor(
@@ -21,6 +28,30 @@ async function get<T>(path: string, fetcher: typeof fetch = fetch): Promise<T> {
       /* 本文が無い応答(403 など) */
     }
     throw new ApiFailure(response.status, body);
+  }
+  return (await response.json()) as T;
+}
+
+/** 書き込み(買いシミュレーションだけ)。本文は JSON。 */
+async function send<T>(method: 'POST' | 'PATCH', path: string, body: unknown): Promise<T> {
+  let response: Response;
+  try {
+    response = await fetch(path, {
+      method,
+      headers: { accept: 'application/json', 'content-type': 'application/json' },
+      body: JSON.stringify(body)
+    });
+  } catch {
+    throw new ApiFailure(0, { error: 'network' });
+  }
+  if (!response.ok) {
+    let parsed: ApiError = { error: 'unknown' };
+    try {
+      parsed = (await response.json()) as ApiError;
+    } catch {
+      /* 本文が無い応答 */
+    }
+    throw new ApiFailure(response.status, parsed);
   }
   return (await response.json()) as T;
 }
@@ -48,7 +79,15 @@ export const api = {
   picks: (date: string, f?: typeof fetch) => get<Picks>(`/api/weekly/${date}/picks`, f),
   candidates: (date: string, f?: typeof fetch) => get<Candidates>(`/api/weekly/${date}/candidates`, f),
   evaluation: (f?: typeof fetch) => get<Evaluation>('/api/weekly/evaluation', f),
-  search: (q: string, f?: typeof fetch) => get<SearchHit[]>(`/api/search?q=${encodeURIComponent(q)}`, f)
+  search: (q: string, f?: typeof fetch) => get<SearchHit[]>(`/api/search?q=${encodeURIComponent(q)}`, f),
+  // 買いシミュレーション(§14.3)
+  simNew: (code: string) => get<SimNew>(`/api/sim/new?code=${encodeURIComponent(code)}`),
+  simOrders: () => get<SimOrders>('/api/sim/orders'),
+  simCreate: (body: SimInput & { code: string; base_date: string }) => send<SimOrder>('POST', '/api/sim/orders', body),
+  simEdit: (id: string, version: number, body: Partial<SimInput>) =>
+    send<SimOrder>('PATCH', `/api/sim/orders/${encodeURIComponent(id)}`, { ...body, version }),
+  simCancel: (id: string, version: number) => send<SimOrder>('POST', `/api/sim/orders/${encodeURIComponent(id)}/cancel`, { version }),
+  simRestore: (id: string, version: number) => send<SimOrder>('POST', `/api/sim/orders/${encodeURIComponent(id)}/restore`, { version })
 };
 
 // ---- 応答の形(§5.3・§5.4)----
@@ -213,3 +252,65 @@ export type EvaluationSummary = {
   actual_target: number | null; actual_stop: number | null;
 };
 export type Evaluation = { as_of: string; generated_at: string; summary: EvaluationSummary; rows: Outcome[] };
+
+// ---- 買いシミュレーション(詳細設計書 §14.2・§14.3)----
+
+export type SimMethodSnapshot = { verdict: VerdictCode; phase: string | null; basis: { name: string | null; date: string | null } | null };
+export type SimSnapshot = {
+  close: number | null;
+  market: string | null;
+  s33: string | null;
+  sector_name: string | null;
+  market_cap_oku: number | null;
+  buy_count: number;
+  methods: Record<string, SimMethodSnapshot>;
+};
+export type SimInput = {
+  entry: number;
+  stop: number;
+  target: number;
+  order_start: string;
+  order_end: string;
+  hold_days: number;
+  shares: number;
+  basis_note: string;
+  reason_note: string;
+};
+export type SimResult = {
+  order_version: number;
+  status: OutcomeStatus;
+  reason: OutcomeReason | null;
+  fill_date: string | null;
+  fill_price: number | null;
+  exit_date: string | null;
+  exit_price: number | null;
+  ret: number | null;
+  days_held: number | null;
+  last_date: string | null;
+  last_close: number | null;
+  note: string | null;
+};
+export type SimHistory = { id: number; at: string; action: 'create' | 'edit' | 'cancel' | 'restore'; changes: Record<string, unknown>; via: string };
+export type SimOrder = SimInput & {
+  id: string;
+  code: string;
+  name: string;
+  base_date: string;
+  created_at: string;
+  updated_at: string;
+  canceled_at: string | null;
+  version: number;
+  edited_after_start: boolean;
+  snapshot: SimSnapshot;
+  result: SimResult | null;
+  history: SimHistory[];
+};
+export type SimOrders = { judged_at: string | null; judged_as_of: string | null; orders: SimOrder[] };
+export type SimNew = {
+  base_date: string;
+  code: string;
+  name: string;
+  snapshot: SimSnapshot;
+  defaults: { order_start: string; order_end: string; hold_days: number };
+  min_start: string;
+};

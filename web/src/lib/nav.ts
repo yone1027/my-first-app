@@ -21,14 +21,17 @@ export const NAV_GROUPS: { title: string | null; items: NavItem[] }[] = [
       { key: 'evaluation', label: '推奨銘柄の成績', path: '/weekly/evaluation' },
       { key: 'candidates', label: 'テクニカルスクリーニング', path: '/weekly/candidates', keepDate: true }
     ]
-  }
+  },
+  // 2026-12-03 追加(基本設計書 §4.1)
+  { title: 'シミュレーション', items: [{ key: 'sim', label: '買いシミュレーション', path: '/sim' }] }
 ];
 
 /** スマホの下のタブバー。成績は推奨銘柄の中で切り替える。 */
 export const TAB_BAR: { key: string; label: string; path: string; match: string[] }[] = [
   { key: 'home', label: 'まとめ', path: '/', match: ['/'] },
   { key: 'market', label: '市場', path: '/market', match: ['/market'] },
-  { key: 'verdicts', label: '判定表', path: '/weekly/verdicts', match: ['/weekly/verdicts'] },
+  // 買いシミュレーションは判定表のタブの中で切り替える(基本設計書 §4.2)
+  { key: 'verdicts', label: '判定表', path: '/weekly/verdicts', match: ['/weekly/verdicts', '/sim'] },
   { key: 'picks', label: '推奨', path: '/weekly/picks', match: ['/weekly/picks', '/weekly/evaluation'] },
   { key: 'candidates', label: 'テクニカル', path: '/weekly/candidates', match: ['/weekly/candidates'] }
 ];

@@ -1,9 +1,11 @@
 /**
  * /api/* を受ける Pages Functions(詳細設計書 §13.4)。
- * 受け付けるのは GET だけ。Access の証明が無い要求には何も返さない(403)。
+ * 受け付けるのは GET だけ。例外は買いシミュレーションの /api/sim/*(§14.5)。
+ * Access の証明が無い要求には何も返さない(403)。
  */
 
-import { computeStatus, pickDetail, resolveWeekly, route, search, SEARCH_MAX_LENGTH, verifyAccess } from '../../lib/portal.js';
+import { accessClaims, computeStatus, pickDetail, resolveWeekly, route, search, SEARCH_MAX_LENGTH } from '../../lib/portal.js';
+import { handleSim } from '../../lib/sim.js';
 
 const HEADERS = {
   'content-type': 'application/json; charset=utf-8',
@@ -44,20 +46,36 @@ async function readJson(env, request, key) {
 
 export async function onRequest(context) {
   const { request, env, params } = context;
-  if (request.method !== 'GET' && request.method !== 'HEAD') return json({ error: 'method_not_allowed' }, 405);
+  const path = [].concat(params.path ?? []).join('/');
+  const isSim = path === 'sim' || path.startsWith('sim/');
+  const allowed = isSim ? ['GET', 'POST', 'PATCH'] : ['GET', 'HEAD'];
+  if (!allowed.includes(request.method)) return json({ error: 'method_not_allowed' }, 405);
 
-  if (!devBypass(request, env)) {
-    let ok = false;
+  let claims = null;
+  if (devBypass(request, env)) {
+    claims = { email: 'dev@localhost' };
+  } else {
     try {
-      ok = await verifyAccess(request.headers.get('cf-access-jwt-assertion'), env, getKeys);
+      claims = await accessClaims(request.headers.get('cf-access-jwt-assertion'), env, getKeys);
     } catch {
-      ok = false;
+      claims = null;
     }
-    if (!ok) return json({ error: 'forbidden' }, 403);
+    if (!claims) return json({ error: 'forbidden' }, 403);
+  }
+
+  if (isSim) {
+    const result = await handleSim({
+      request,
+      env,
+      path: path.slice(4),
+      claims,
+      now: new Date(),
+      readJson: (key) => readJson(env, request, key)
+    });
+    return json(result.body, result.status);
   }
 
   const url = new URL(request.url);
-  const path = [].concat(params.path ?? []).join('/');
   let found = route(path, url.searchParams);
 
   if (found.kind === 'health') return json({ ok: true });

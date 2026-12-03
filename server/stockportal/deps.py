@@ -5,6 +5,7 @@ from __future__ import annotations
 from functools import cached_property
 
 from .config import Config
+from .readers.bars import ClosesReader
 from .readers.calendar import CalendarReader
 from .readers.candidates import CandidatesReader
 from .readers.evaluation import EvaluationReader
@@ -31,6 +32,10 @@ class Services:
     @cached_property
     def candidates(self) -> CandidatesReader:
         return CandidatesReader(self.cfg.paths.candidates_dir)
+
+    @cached_property
+    def closes(self) -> ClosesReader:
+        return ClosesReader(self.cfg.paths.jquants_raw)
 
     @cached_property
     def calendar(self) -> CalendarReader:

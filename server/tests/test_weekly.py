@@ -79,7 +79,14 @@ def test_step_commands_use_the_right_python_and_folder(cfg):
 
 
 def test_evaluate_runs_after_aggregate_and_publish_is_last():
-    assert weekly.STEPS == ("candidates", "weekly_picks", "aggregate", "evaluate", "publish")
+    # sim は判定に日足を使うので weekly_picks の後、publish より前(§14.6)
+    assert weekly.STEPS == ("candidates", "weekly_picks", "aggregate", "evaluate", "sim", "publish")
+
+
+def test_sim_step_uses_the_portal_python_and_its_own_timeout(cfg):
+    command, _ = weekly.step_command(cfg, "2026-09-25", "sim")
+    assert command[1:] == ["-m", "stockportal.batch.sim", "--as-of", "2026-09-25"]
+    assert weekly.DEFAULT_TIMEOUT_MINUTES["sim"] == 10
 
 
 def test_publish_uses_the_portal_python(cfg):

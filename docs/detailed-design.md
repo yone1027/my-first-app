@@ -1496,7 +1496,7 @@ CREATE TABLE sim_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- judged_at
 | `lib/components/SimForm.svelte` | 注文の入力(基本設計書 §5.11)。PC は右から出す枠(`dialog` 要素。幅 560px)、スマホ(768px 未満)は画面いっぱい。開くと `GET /api/sim/new` を呼ぶ |
 | `lib/components/SimDots.svelte` | 記録した時点の5つの丸と買いの数(G-21 の丸と同じ見た目) |
 | `lib/components/SimSwitch.svelte` | スマホの「判定表|買いシミュレーション」の切り替え(960px 未満だけ出す)。G-21 と G-25 の見出しの上に置く |
-| `routes/sim/+page.svelte` | G-25(基本設計書 §5.10) |
+| `routes/sim/+page.svelte` | G-25(基本設計書 §5.10)。PC は列の見出しを付けた一覧、スマホは1件1枚のカード |
 | `routes/weekly/verdicts/+page.svelte` | 行を開いたところに「＋ 買いの注文を記録する」(最新の基準日のときだけ)。`GET /api/sim/orders` を読んで、取り消していない記録がある銘柄に「記録あり」。読めなくても判定表は出す |
 | `lib/nav.ts` | `NAV_GROUPS` に「シミュレーション」(買いシミュレーション `/sim`)を足す。`TAB_BAR` の「判定表」の `match` に `/sim` を足す |
 
@@ -1514,7 +1514,7 @@ CREATE TABLE sim_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- judged_at
   - 判定表の JSON には `close` が入る(§5.2)。
 - `config.toml` の `[cloud]` に足すもの: `sim_database_id`(D1 の ID。秘密ではない)、`sim_client_id`(サービストークンの Client ID)、`sim_base_url`(省略可)。
 - `.env` に足すもの: `CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`(サービストークン)。`CLOUDFLARE_API_TOKEN` には D1 の編集の権限を足す(表の作成と作り変えのため)。
-- `deploy/install.sh`: クラウド版に送る前に `wrangler d1 migrations apply stockportal-sim --remote` を動かす(まだ当てていない作り変えだけが当たる)。
+- 送り出し(`publish` の `deploy()`。`install.sh` からも週次の処理からも通る)は、`wrangler pages deploy` の前に `wrangler d1 migrations apply stockportal-sim --remote` を動かす(まだ当てていない作り変えだけが当たる。確認を求めないよう `CI=true`)。
 - **Cloudflare 側で本人が行う設定**(1回だけ。鍵はチャットに貼らず、`.env` に直接書く)
   1. API トークンに「Account › D1 › Edit」を足す。
   2. Zero Trust › Access › Service Auth で、サービストークン `stockportal-mac` を作る。Client ID と Client Secret を `.env` に書く。
@@ -1531,8 +1531,10 @@ CREATE TABLE sim_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- judged_at
 | `web/src/lib/sim.ts` | Vitest。計算(R:R の四捨五入)、入力のチェック、状態(判定待ち・取り消し)、集計(取り消しと判定できないものを除く)、絞り込み |
 | 通しの確認 | `wrangler pages dev`(手元の D1)で、PC とスマホの幅で記録・直す・取り消す・元に戻すを行い、土曜の判定を `--no-write` と書き込みありの両方で動かす。本番では、テスト用の記録を1件作って取り消す |
 
-### 14.10 未決・要確認
-1. D1 の `batch()` が、Pages Functions の無料プランの CPU 時間(1回 10ms)に収まるか。記録が数百件までなら収まる見込み。実装の最初に測る。
-2. Access のサービストークンの証明に `common_name` が入ることを、実物で確かめる(入らなければ、`CF-Access-Client-Id` を Functions の側で見る方法に変える)。
-3. 記録が増えたときに `GET /api/sim/orders` を全件返し続けてよいか(数年で数百件の見込み。1,000件を超えたら、ページに分けるかを決める)。
+### 14.10 確かめたこと(2026-12-03)と、残り
+1. **サービストークンの見分け方**: プレビュー(`design-preview`)に送り、本物の Access と D1 で確かめた。Mac の取り次ぎ(`X-Sim-Via: mac`)は本人として記録を読め、バッチは `export` を読め、バッチが本人の API を呼ぶと 403、トークンなしはログインの画面(302)。`common_name` が無い場合に備え、Access を通った要求の `CF-Access-Client-Id` でも見る。
+2. **書き込み**: `wrangler pages dev`(手元の D1)で、記録・直す・ほかの端末との食い違い(409。履歴は増えない)・入力のチェック・別のサイトからの書き込み(403)を確かめた。`UPDATE` が当たったときだけ履歴を書く `changes()` も、D1 の `batch()` の中で効いた。本番の D1 では、まだ書き込んでいない(テストの記録を残さないため)。
+3. **土曜の判定**: プレビューに対して `--no-write` で動かし、`export` を取ってバックアップを書けることを確かめた。
+4. 無料プランの CPU 時間(1回 10ms)は、記録が数百件までなら収まる見込み。件数が増えたら測る。
+5. 記録が増えたときに `GET /api/sim/orders` を全件返し続けてよいか(数年で数百件の見込み。1,000件を超えたら、ページに分けるかを決める)。
 

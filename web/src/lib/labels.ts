@@ -93,3 +93,20 @@ export function outcomeText(status: string, reason: string | null | undefined): 
   const label = OUTCOME_LABEL[status] ?? status;
   return reason && REASON_LABEL[reason] ? `${label}(${REASON_LABEL[reason]})` : label;
 }
+
+/** 手法の順と、丸の中の1文字(グランビル・決算・フラッグ・ボリンジャー・MACD。基本設計書 §5.4 (3))。 */
+export const METHOD_ORDER = ['granville', 'earnings-breakout', 'flag-pennant', 'bollinger-bands', 'macd'];
+export const METHOD_INITIAL: Record<string, string> = {
+  granville: 'グ',
+  'earnings-breakout': '決',
+  'flag-pennant': 'フ',
+  'bollinger-bands': 'ボ',
+  macd: 'M'
+};
+export const METHOD_NAME: Record<string, string> = {
+  granville: 'グランビル',
+  'earnings-breakout': '決算ブレイクアウト',
+  'flag-pennant': 'フラッグ/ペナント',
+  'bollinger-bands': 'ボリンジャーバンド',
+  macd: 'MACD'
+};

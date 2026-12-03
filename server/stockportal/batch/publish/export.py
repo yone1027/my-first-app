@@ -96,6 +96,7 @@ class Exporter:
 
         self.get("theme.json", "/api/theme")
         self.write("status_base.json", self.status_base(now))
+        self.write("calendar.json", self.calendar(now.date()))
         for name, url in market_files().items():
             self.get(name, url)
         self.get("weekly/evaluation.json", "/api/weekly/evaluation")
@@ -135,10 +136,22 @@ class Exporter:
             "week_ends": self.week_ends(now.date()),
         }
 
-    def week_ends(self, today: date) -> list[str]:
-        """週の最終営業日の一覧。キャッシュのカレンダーに、先の分を J-Quants から足す。"""
+    def calendar(self, today: date) -> dict:
+        """営業日の一覧(買いシミュレーションの期間の既定とチェックに使う。§14.8)。
+
+        ``known_until`` より先は分からないので、Functions の側で平日を営業日とみなす。
+        """
+        days, known = self.business_days(today)
+        start = today - timedelta(days=366)
+        return {"known_until": known.isoformat() if known else "", "days": sorted(d.isoformat() for d in days if d >= start)}
+
+    def business_days(self, today: date) -> tuple[set[date], date | None]:
+        """キャッシュのカレンダーに、先の分を J-Quants から足した営業日。2つめは分かっている最後の日。"""
+        if getattr(self, "_business", None) is not None:
+            return self._business
         svc = self.client.app.state.services
         days: set[date] = set()
+        known: date | None = None
         try:
             days |= set(svc.calendar.business_days())
         except Exception:  # キャッシュが無くても、先の分と金曜で補える
@@ -152,8 +165,17 @@ class Exporter:
                 self.cfg.api.jquants_per_minute,
             )
             days |= {date.fromisoformat(r["Date"]) for r in rows if str(r.get("HolDiv")) in ("1", "2")}
+            known = max((date.fromisoformat(r["Date"]) for r in rows), default=None)
         except (FetchError, OSError, KeyError) as exc:
             log.warning("先の取引カレンダーを取れませんでした。金曜を最終営業日とみなします: %s", exc)
+        if known is None and days:
+            known = max(days)
+        self._business = (days, known)
+        return self._business
+
+    def week_ends(self, today: date) -> list[str]:
+        """週の最終営業日の一覧。キャッシュのカレンダーに、先の分を J-Quants から足す。"""
+        days, _ = self.business_days(today)
         ends: dict[date, date] = {}
         for day in days:
             monday = day - timedelta(days=day.weekday())
