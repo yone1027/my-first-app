@@ -10,7 +10,7 @@
   import { api, ApiFailure, type Dates, type Outcome, type Pick, type Picks } from '$lib/api';
   import { datesInText, dec, monthDay, monthDayWeekday, int, pct, price, ratioPct } from '$lib/format';
   import { OUTCOME_COLOR, outcomeText, tradingViewUrl } from '$lib/labels';
-  import { loadCapital, saveCapital, shares } from '$lib/shares';
+  import { forgetCapital, shares } from '$lib/shares';
 
   const wanted = $derived(wantedDate(page.url.searchParams.get('date')));
   let dates = $state<Dates | null>(null);
@@ -19,7 +19,7 @@
   let capital = $state<number | null>(null);
 
   onMount(() => {
-    capital = loadCapital();
+    forgetCapital();
   });
 
   $effect(() => {
@@ -46,7 +46,6 @@
 
   function onCapital(value: number | null) {
     capital = value;
-    saveCapital(value);
   }
 
   /** 注文の値段は md の(実際に注文する)値段。CSV は丸める前の値なので1円ずれることがある(§6.11) */

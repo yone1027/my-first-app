@@ -1,5 +1,5 @@
-import { describe, expect, it } from 'vitest';
-import { shares } from './shares';
+import { describe, expect, it, vi } from 'vitest';
+import { CAPITAL_KEY, forgetCapital, shares } from './shares';
 
 describe('株数の目安(基本設計書 §6.10)', () => {
   it('文書の例のとおりに計算する', () => {
@@ -17,5 +17,21 @@ describe('株数の目安(基本設計書 §6.10)', () => {
     expect(shares(null, 2600, 2500).shares).toBeNull();
     expect(shares(1_000_000, null, 2500).shares).toBeNull();
     expect(shares(1_000_000, 2500, 2600).shares).toBeNull(); // 差が負
+  });
+});
+
+describe('資金は保存しない(要件定義書 F2-2。2026-11-30)', () => {
+  it('前に保存した資金を消す', () => {
+    const store = new Map([[CAPITAL_KEY, '3000000']]);
+    vi.stubGlobal('localStorage', { removeItem: (k: string) => store.delete(k) });
+    forgetCapital();
+    expect(store.has(CAPITAL_KEY)).toBe(false);
+    vi.unstubAllGlobals();
+  });
+
+  it('localStorage が使えなくても止まらない', () => {
+    vi.stubGlobal('localStorage', undefined);
+    expect(() => forgetCapital()).not.toThrow();
+    vi.unstubAllGlobals();
   });
 });

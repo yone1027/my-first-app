@@ -20,17 +20,14 @@ export function shares(capital: number | null, entry: number | null, stop: numbe
   return { riskLimit, perShare, shares: raw, unitShares: Math.floor(raw / UNIT) * UNIT };
 }
 
+/** 以前(2026-09-26〜11-30)は資金をこのキーで保存していた。今は保存しない(要件定義書 F2-2) */
 export const CAPITAL_KEY = 'stockportal.capital';
 
-export function loadCapital(): number | null {
-  if (typeof localStorage === 'undefined') return null;
-  const raw = localStorage.getItem(CAPITAL_KEY);
-  const value = raw ? Number(raw) : NaN;
-  return Number.isFinite(value) && value > 0 ? value : null;
-}
-
-export function saveCapital(value: number | null): void {
-  if (typeof localStorage === 'undefined') return;
-  if (value && value > 0) localStorage.setItem(CAPITAL_KEY, String(value));
-  else localStorage.removeItem(CAPITAL_KEY);
+/** 前に保存した資金が端末に残っていれば消す */
+export function forgetCapital(): void {
+  try {
+    localStorage.removeItem(CAPITAL_KEY);
+  } catch {
+    // 使えない環境では何も残っていない
+  }
 }

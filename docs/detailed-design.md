@@ -1,6 +1,6 @@
 # 株価ポータル 詳細設計書(草案)
 
-- 版: 草案 v0.15(2026-11-29)
+- 版: 草案 v0.17(2026-12-03)
 - 変更履歴
   - v0.1 作成
   - v0.2 スプリント1の確定作業(1)。技術スタック(§2)を確定し、この Mac の実測(§2.1)と採用しなかった案(§2.2)を追記。判定ラベルの正本を `verdicts.csv` に確定し実測値に差し替え(§7.1)、売買代金の集計範囲を確定(§6.4)、`period` の既定を `13w` に、業種の太字を上位3と下位3に(§5.2・§5.6)。§12.3 を「確認してほしいこと」から「決定・反映済み」に書き換えた
@@ -16,6 +16,8 @@
   - v0.13 クラウド版(Cloudflare Pages)を追加(§13)。週次の処理に手順5 `publish` を足した
   - v0.14 launchd から動く `publish` が node を見つけられず失敗した(10/24・10/31)。`install.sh` が週次のジョブの PATH に node の場所を書き込むようにした(§13.3)
   - v0.15 画面の見た目とレイアウトを作り直した(基本設計書 v0.14)。左のメニュー・下のタブバー・今週のまとめ(`/`)・判定表の1行の一覧と買いの数の並べ替え・書体の同梱・色の `accent` を足した(§8.1・§8.2・§8.6・§8.9)
+  - v0.16 株数の目安の資金を保存しないようにした(2026-11-30。§8.1・§8.8)
+  - v0.17 買いシミュレーション(基本設計書 v0.16 の G-25・§5.11・§7.3)の作りを追加した(§14)。記録は D1 に置き、読み書きはクラウド版の Pages Functions だけが行う。Mac のポータルはそこへ取り次ぐ。週次の処理に手順5 `sim` を足し、`publish` を手順6 にした(§4)。判定表の行に基準日の終値 `close` を足した(§5.2)
   - v0.12 株式分割の直後に J-Quants の `MktCap` が分割の比率を二重にかけた値になることへの備えを、PER の時価総額に足した(§6.6)。`to=` が同じキャッシュが複数あるときは範囲の長いものを読むようにした(§6.1)
 - もとにした文書
   - 基本設計書 [docs/basic-design.md](basic-design.md) v0.8
@@ -260,7 +262,8 @@ jquants_fins_per_minute = 60
  ├─ 手順2 weekly_picks.py ─┤
  ├─ 手順3 市場概況の集計   ─┼─ 前の手順が失敗しても、次の手順は動かす(要件 §6.1)
  ├─ 手順4 注文候補の成績   ─┤
- ├─ 手順5 クラウド版に送る ─┘ [cloud] enabled のときだけ(§13)。そうでなければ skipped
+ ├─ 手順5 買いシミュレーションの判定 ─┤ [cloud] enabled のときだけ(§14.6)。そうでなければ skipped
+ ├─ 手順6 クラウド版に送る ─┘ [cloud] enabled のときだけ(§13)。そうでなければ skipped
  └─ 実行状況を書く(§4.6)。ロックファイルを消す
 ```
 
@@ -287,7 +290,8 @@ jquants_fins_per_minute = 60
 | 2 | `scripts/weekly_picks.py --as-of <基準日>`(`/Users/yone/J-Quants`) | 既存の anaconda | 180分 | 終了コード 0 かつ `selection/picks_<YYYYMMDD>.md` がある |
 | 3 | `python -m stockportal.batch.aggregate --as-of <基準日>`(`/Users/yone/StockPortal/app/server`) | ポータルの仮想環境 | 60分 | 終了コード 0 かつ `data/market/manifest.json` の `latest_week_end` が基準日 |
 | 4 | `python -m stockportal.batch.evaluate --as-of <基準日>`(`/Users/yone/StockPortal/app/server`) | ポータルの仮想環境 | 10分 | 終了コード 0 かつ `data/evaluation/picks.json` の `as_of` が基準日 |
-| 5 | `python -m stockportal.batch.publish --as-of <基準日>`(`/Users/yone/StockPortal/app/server`) | ポータルの仮想環境 | 30分 | 終了コード 0 かつ `data/status/publish_<YYYYMMDD>.json` がある(§13.3) |
+| 5 | `python -m stockportal.batch.sim --as-of <基準日>`(`/Users/yone/StockPortal/app/server`) | ポータルの仮想環境 | 10分 | 終了コード 0 かつ `data/sim/last.json` の `as_of` が基準日(§14.6) |
+| 6 | `python -m stockportal.batch.publish --as-of <基準日>`(`/Users/yone/StockPortal/app/server`) | ポータルの仮想環境 | 30分 | 終了コード 0 かつ `data/status/publish_<YYYYMMDD>.json` がある(§13.3) |
 
 - 手順1・2 は `subprocess.run` で呼び、標準出力とエラーを、そのまま手順ごとのログに書く(§10.2)。
 - 時間の上限を超えたら、そのプロセスを止めて「timeout」とする。
@@ -353,9 +357,11 @@ jquants_fins_per_minute = 60
 | `GET /api/search?q=...` | ヘッダー | 銘柄の候補(最大10件) |
 | `GET /api/theme` | 全画面 | `config.toml` の `[theme]`(色と書体。基本設計書 §4.8) |
 | `GET /api/health` | (見張り用) | `{"ok": true}` |
+| `/api/sim/*` | G-21・G-25・注文の入力 | 買いシミュレーションの記録(2026-12-03 追加)。Mac ではクラウド版へ取り次ぐだけ(§14.4)。一覧は §14.3 |
 
 - `period` は `13w` / `26w` / `52w`(**既定 `13w`**。2026-09-26 確定)。`scope` は `all` / `prime` / `standard` / `growth`(既定 `all`)。`date` は `YYYY-MM-DD` か `latest`(既定 `latest`)。
 - パラメータが不正なときは、既定値に置き換えて返す(基本設計書 §3.1)。応答の `params` に、実際に使った値を入れる。画面はそれで URL を直す。
+- `GET /api/weekly/{date}/verdicts` の各行に、基準日の終値 `close` を足す(2026-12-03。注文の入力で使う)。J-Quants の日足のキャッシュ `equities__bars__daily/date=<基準日>.json.gz` の調整前の `C`。読めなければ `null`。ファイルは基準日ごとに1つで、`FileCache` で覚える。
 - 数値は、丸めずに返す。書式(丸め・3桁区切り・符号)は画面の側で行う(§8.5)。値がないときは `null`。
 
 ### 5.3 市場概況の API の応答(抜粋)
@@ -912,7 +918,7 @@ jquants_fins_per_minute = 60
 - `adapter-static` の SPA の書き出し(`fallback: 'index.html'`)。サーバーは、ファイルに当たらない URL に `index.html` を返す(§5.1)。
 - **URL のパラメータが画面の状態の元**(`period`・`scope`・`date`)。ボタンを押したら URL を書き換え(`goto(..., {replaceState: false, keepFocus: true, noScroll: true})`)、URL が変わったらデータを読み直す。これで、戻るボタンと画面の引き継ぎ(基本設計書 §3.1)が同じ仕組みで動く。
 - URL に載せないもの(画面の中だけで持つ): 主体別の選んだ主体、判定表の絞り込み・ページ、根拠を開いた行。どれも画面を離れたら消える(基本設計書 §3.1)。
-  - 株数の目安の資金も URL には載せないが、`localStorage` に保存して次に開いたときの初期値にする(2026-09-26 決定。§8.8)。
+  - 株数の目安の資金も URL に載せず、保存もしない(2026-11-30 改め。§8.8)。
   - 選んだ主体は、G-12 の中で区分を切り替えても残す(同じ画面の中の状態なので残る)。
 
 ### 8.2 部品の一覧(`lib/components/`)
@@ -1038,7 +1044,7 @@ jquants_fins_per_minute = 60
 ### 8.8 株数の目安(G-22 (5))
 - 入力は `inputmode="numeric"`。数字以外を消し、表示は3桁区切りにする。
 - 計算は基本設計書 §6.10 のとおり。候補ごとに、その候補の指値と損切りで計算する。
-- 資金は `localStorage` のキー `stockportal.capital` に保存する(2026-09-26 確定。基本設計書 §5.5 (5))。次に開いたときの初期値にする。URL には載せない。
+- 資金は保存しない(2026-11-30 改め。基本設計書 §5.5 (5))。画面を開いたら `forgetCapital()` が、前の版で `localStorage` のキー `stockportal.capital` に保存した値を消す。URL にも載せない。
 
 ### 8.9 スマホの表示
 - 切り替えの横幅は 768px(CSS の `@media (max-width: 767px)`。2026-09-26 確定)。
@@ -1061,7 +1067,7 @@ jquants_fins_per_minute = 60
 | 3. `Host` ヘッダー | `allowed_hosts`(設定)と、Mac の今の LAN の IP アドレスのどれでもなければ 403。悪意のあるウェブサイトから、DNS リバインディングでこのポータルを読まれるのを防ぐ |
 
 - ほかにも次を守る。
-  - API は `GET` だけ。書き込む API は作らない。
+  - API は `GET` だけ。例外は買いシミュレーションの `/api/sim/*` の `POST`・`PATCH`(2026-12-03。§14.4)。書き込みは送り元(`Origin`)を確かめる。
   - CORS のヘッダーは付けない(ほかのサイトの画面から API を読めないようにする)。
   - macOS のファイアウォールで、Python の受信を許可する(初回に確認が出る)。
 
@@ -1158,6 +1164,7 @@ jquants_fins_per_minute = 60
 | 画面の計算 | `lib/format.ts`、判定表の絞り込み・並べ替え | Vitest |
 | 通しの確認 | 全体 | 実物の 2026-09-25 のデータで動かし、G-11〜G-23 を Mac とスマホ(375px)で開く。数値は、既存の md(`report.md`、`picks_*.md`)と突き合わせる |
 | 集計の水準 | EPS・PER | JPX の規模別・業種別 PER と突き合わせる(§6.6) |
+| 買いシミュレーション | §14 | §14.9 |
 
 ---
 
@@ -1307,3 +1314,225 @@ jquants_fins_per_minute = 60
 - 確かめたこと: ログインしていないときは、どの URL もログイン画面に移る(302)。
   - 確かめた URL: トップ、`/api/*`、`/_data/*`、`robots.txt`、デプロイごとの URL
   - 偽の `Cf-Access-Jwt-Assertion` を付けても同じだった。
+
+---
+
+## 14. 買いシミュレーション(2026-12-03 追加。基本設計書 G-25・§5.11・§6.11・§7.3)
+
+### 14.1 全体の作り
+```
+[ブラウザ(Mac・家のスマホ)] → [Mac のポータル 8765] ─┐ /api/sim/* をそのまま取り次ぐ(§14.4)
+                                                      │ Access のサービストークンを付ける
+[ブラウザ(外出先のスマホ)] → [Cloudflare Access] ────┤
+                                                      ▼
+                         [Pages Functions /api/sim/*](§14.3・§14.5)… 入力のチェック・記録した時点の判定の取り出し・既定の期間
+                                                      ▼ バインド SIM_DB
+                         [Cloudflare D1 stockportal-sim](§14.2)… 記録の正本
+                                                      ▲
+[Mac 土曜のバッチ 手順5 sim](§14.6)… GET /api/sim/export で取り、日足で判定し、POST /api/sim/results で書き戻す。サービストークンで呼ぶ
+```
+- **D1 に読み書きするのは Pages Functions だけ**にする。Mac のポータルも土曜のバッチも、D1 には直接つながず、Functions を呼ぶ。
+  - 入力のチェック・記録した時点の判定の取り出し・既定の期間を、1か所(`cloud/lib/sim.js`)だけで作れる。Python と JavaScript で同じ処理を二重に持たない。
+  - Mac に置く鍵は、このアプリだけを通れる Access のサービストークンで済む。D1 を操作できる Cloudflare の API トークンを、ポータルの動いている間ずっと使うことはない。
+- そのため、**Mac のポータルで記録するにも、Mac がインターネットにつながっている必要がある**(基本設計書 §8)。
+- 記録した時点の判定・終値・営業日は、Functions が `_data/`(土曜に Mac が書き出した JSON。§13.2)から読む。Mac とクラウドで同じものを見る。
+- 時刻はすべて Functions の時計で決め、日本時間(`+09:00`)の ISO 8601 で持つ。
+
+### 14.2 D1 の表(`cloud/migrations/0001_sim.sql`)
+データベース名は `stockportal-sim`。Pages の `wrangler.toml` に `[[d1_databases]]`(binding `SIM_DB`)と `migrations_dir = "migrations"` を足す。
+
+```sql
+-- 記録(1注文1行)
+CREATE TABLE sim_orders (
+  id          TEXT PRIMARY KEY,           -- crypto.randomUUID()
+  code        TEXT NOT NULL,              -- 4〜5文字
+  name        TEXT NOT NULL,
+  base_date   TEXT NOT NULL,              -- 判定表の基準日 YYYY-MM-DD
+  created_at  TEXT NOT NULL,              -- 記録した日時
+  updated_at  TEXT NOT NULL,
+  canceled_at TEXT,                       -- 取り消した日時。NULL なら有効
+  version     INTEGER NOT NULL DEFAULT 1, -- 直すたびに1増やす(§14.5 ほかの端末との食い違い)
+  entry       REAL NOT NULL,
+  stop        REAL NOT NULL,
+  target      REAL NOT NULL,
+  order_start TEXT NOT NULL,
+  order_end   TEXT NOT NULL,
+  hold_days   INTEGER NOT NULL,
+  shares      INTEGER NOT NULL,
+  basis_note  TEXT NOT NULL DEFAULT '',
+  reason_note TEXT NOT NULL DEFAULT '',
+  edited_after_start INTEGER NOT NULL DEFAULT 0, -- 注文が始まったあとに値段などを直したら 1
+  snapshot    TEXT NOT NULL               -- 記録した時点の判定(JSON。下)。あとから変えない
+);
+CREATE INDEX sim_orders_created ON sim_orders (created_at);
+
+-- 直した履歴(記録・直す・取り消す・元に戻す)
+CREATE TABLE sim_history (
+  id       INTEGER PRIMARY KEY AUTOINCREMENT,
+  order_id TEXT NOT NULL REFERENCES sim_orders (id),
+  at       TEXT NOT NULL,
+  action   TEXT NOT NULL CHECK (action IN ('create', 'edit', 'cancel', 'restore')),
+  changes  TEXT NOT NULL,                 -- {"stop": [3900, 3920]}。create は入力した値の全部
+  via      TEXT NOT NULL                  -- 'mac' / 'cloud'(どちらから押したか)
+);
+CREATE INDEX sim_history_order ON sim_history (order_id);
+
+-- 結果(土曜のバッチが毎回すべて書き直す)
+CREATE TABLE sim_results (
+  order_id      TEXT PRIMARY KEY REFERENCES sim_orders (id),
+  order_version INTEGER NOT NULL,         -- 判定に使った記録の version
+  status        TEXT NOT NULL,            -- ordering / unfilled / holding / win / lose / unknown(§6.11 と同じ)
+  reason        TEXT,                     -- target / stop / time
+  fill_date TEXT, fill_price REAL, exit_date TEXT, exit_price REAL,
+  ret REAL, days_held INTEGER, last_date TEXT, last_close REAL, note TEXT
+);
+
+-- 判定の時点など
+CREATE TABLE sim_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- judged_at, judged_as_of
+```
+
+- 計算した値(R:R・リスク%・損失の見込み額など)は持たない。表示のたびに計算する(基本設計書 §6.11)。
+- `snapshot` の形(基本設計書 §5.11 (4)):
+```json
+{"close": 3384, "market": "prime", "s33": "3700", "sector_name": "輸送用機器", "market_cap_oku": 493894,
+ "buy_count": 3,
+ "methods": {"granville": {"verdict": "buy", "phase": "買い③(移動平均線に沿った上昇継続)",
+                           "basis": {"name": "買い③(移動平均線に沿った上昇継続)", "date": "2026-11-06"}},
+             "earnings-breakout": {"verdict": "unknown", "phase": null, "basis": null}}}
+```
+- 結果の `order_version` が記録の `version` より古いときは、直したあとまだ判定していない。画面は状態を「判定待ち」と出し、結果の数字は出さない(§14.7)。
+- D1 には Time Travel(過去のある時点に戻す仕組み)があり、無料プランでは7日前まで戻せる。それより前は Mac のバックアップ(§14.6)から戻す。
+
+### 14.3 API(`/api/sim/*`。Mac でもクラウドでも同じ URL・同じ形)
+| API | 呼べる人 | 中身 |
+|---|---|---|
+| `GET /api/sim/new?code=7203` | 本人 | 入力の枠を開くときに呼ぶ。最新の基準日、その銘柄の `snapshot`、既定の期間(`order_start`・`order_end`)、開始日の下限(`min_start`)、`hold_days` の既定 20。最新の基準日の判定表に無い銘柄は 404 `not_in_latest` |
+| `GET /api/sim/orders` | 本人 | 全部の記録(取り消しも含む。新しい順)。1件ごとに `result`(無ければ `null`)と `history`。あわせて `judged_at`・`judged_as_of` |
+| `POST /api/sim/orders` | 本人 | 記録する。本文は `code`・`base_date`・`entry`・`stop`・`target`・`order_start`・`order_end`・`hold_days`・`shares`・`basis_note`・`reason_note`。201 で記録を返す |
+| `PATCH /api/sim/orders/{id}` | 本人 | 直す。本文は `version` と、直す欄だけ。`code`・`base_date`・`snapshot` は直せない |
+| `POST /api/sim/orders/{id}/cancel` | 本人 | 取り消す。本文は `version` |
+| `POST /api/sim/orders/{id}/restore` | 本人 | 元に戻す。本文は `version` |
+| `GET /api/sim/export` | バッチだけ | 4つの表の全部の行(判定とバックアップに使う) |
+| `POST /api/sim/results` | バッチだけ | 本文は `judged_at`・`as_of`・`results`(全件)。`sim_results` を入れ替え、`sim_meta` を書く |
+
+- 「本人」は、Access を通ったメールアドレスの利用者か、Mac のサービストークン(Mac のポータルが取り次いだもの)。「バッチだけ」は、サービストークンだけ(§14.5)。
+- 集計(約定率・勝ち負け・平均リターンなど)は返さない。画面が `orders` から数える(§14.7)。件数が少ないので、画面で数えても速さは変わらない。
+- エラーの応答(基本設計書 §8)
+
+| 状況 | HTTP | 本文 |
+|---|---|---|
+| 入力のチェックに通らない | 400 | `{"error": "invalid", "fields": {"stop": "指値より小さくしてください"}}` |
+| 最新の基準日でない(記録の途中で土曜の更新が来たなど) | 409 | `{"error": "not_latest", "latest": "2026-12-04"}` |
+| ほかの端末で先に直されていた(`version` が違う) | 409 | `{"error": "conflict", "order": {今の記録}}` |
+| その記録が無い | 404 | `{"error": "not_found"}` |
+| 送り元が違う・JSON でない | 403 / 415 | `{"error": "forbidden"}` |
+| 呼べない人(本人がバッチの API を呼んだなど) | 403 | `{"error": "forbidden"}` |
+| Mac からクラウドにつながらない | 502 | `{"error": "sim_unreachable"}`(Mac のポータルが返す。§14.4) |
+| `[cloud] enabled` が false | 503 | `{"error": "sim_disabled"}`(Mac のポータルが返す。画面は記録のボタンを出さない) |
+
+### 14.4 Mac のポータルの取り次ぎ(`server/stockportal/api/sim.py`)
+- `/api/sim/{path}` の `GET`・`POST`・`PATCH` を、`[cloud] sim_base_url`(既定は `https://<project>.pages.dev`)の同じ URL へ、`httpx` でそのまま送る。応答の状態と本文をそのまま返す。
+  - 付ける見出し: `CF-Access-Client-Id`・`CF-Access-Client-Secret`(`.env` の `CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`)と、`X-Sim-Via: mac`。
+  - ブラウザから来た見出しは、`Content-Type` 以外は送らない。Cookie も送らない。
+  - 時間の上限は10秒。つながらない・時間切れは 502 `sim_unreachable`。
+- 書き込み(`POST`・`PATCH`)は、取り次ぐ前に次を確かめる。通らなければ 403。
+  - `Origin` が、要求の `Host` と同じ(`http://<Host>`)。ほかのサイトの画面から書き込ませない(§9.1)。
+  - `Content-Type` が `application/json`。
+  - 本文が 8KB 以下。
+- `/api/sim/export`・`/api/sim/results` は取り次がない(404)。ブラウザからバッチの API を呼べないようにする。
+- 接続元の制限(§9.1)はほかの API と同じ。
+- 鍵はブラウザに渡さない。応答にも入れない。
+
+### 14.5 Pages Functions(`cloud/lib/sim.js`・`cloud/functions/api/[[path]].js`)
+- `/api/sim/*` だけ、`GET` に加えて `POST`・`PATCH` を受ける。ほかの URL はこれまでどおり `GET`・`HEAD` だけ。
+- **呼んだ人の見分け方**: `verifyAccess` を、検証に通ったら証明の中身を返す形に変える。
+  - `email` があれば本人(ブラウザ)。`via` は `cloud`。
+  - `common_name` が `SIM_CLIENT_ID`(`wrangler.toml` の `[vars]`。サービストークンの Client ID)と同じなら Mac。`X-Sim-Via: mac` のときは本人として扱い、`via` は `mac`。そうでなければバッチとして扱う。
+  - バッチの API(`export`・`results`)は Mac のサービストークンだけが呼べる。本人の操作の API は、本人と Mac が呼べる。
+- **書き込みの前に確かめること**: `Content-Type: application/json`、本文 8KB 以下。ブラウザからの書き込み(`email` のとき)は `Origin` が自分のサイトと同じこと。
+- **入力のチェック**(基本設計書 §5.11 (2)。画面と同じ決まり)
+  - `entry`・`stop`・`target`: 有限の数で 0 < `stop` < `entry` < `target`。
+  - `shares`: 100 以上の 100 の倍数。`hold_days`: 1〜60 の整数。
+  - `order_start` ≥ `min_start`、`order_end` ≥ `order_start`、`order_end` は `order_start` から10営業日以内。
+  - `basis_note`・`reason_note`: 500字まで。前後の空白を除く。
+  - `base_date` が `_data/weekly/dates.json` の最新と同じ(違えば 409 `not_latest`)。
+- **既定の期間と開始日の下限**(基本設計書 §5.11 (5))
+  - 営業日は `_data/calendar.json`(§14.8 で書き出しに足す)で決める。
+  - 今の日本時間が営業日の 9:00 より前なら、その日。そうでなければ、次の営業日。これを `min_start` とし、`order_start` の既定にもする。
+  - `order_end` の既定は、`order_start` と同じ週(月〜日)の最後の営業日。`order_start` がその日なら、次の週の最後の営業日。
+  - 直すとき(`PATCH`)の下限は、もとの `order_start` と、その時点の `min_start` の早い方。
+- **記録した時点の判定(`snapshot`)の作り方**(`POST` と `GET /api/sim/new`)
+  - `_data/weekly/<最新>/verdicts.json` からその銘柄の行を取り、`close`・`market`・`s33`・`market_cap_oku` と5つの手法の判定・局面を写す。業種名は同じファイルの `sectors` から引く。
+  - 判定のもと(`basis`)は `_data/weekly/<最新>/detail/<コードの先頭2文字>.json` の、その手法のシグナルのうち、向きが判定と同じで日付がいちばん新しいもの(G-21 の「判定のもと」と同じ決め方)。判定が買い・売り以外なら `null`。
+  - 買いの数は基本設計書 §6.9 のとおり(食い違いも買いに数える)。
+  - ブラウザから送られた判定は使わない。いつも Functions が読み直す。
+- **書き込み**: D1 の `batch()` で、記録の表と履歴の表を1回でまとめて書く(途中で失敗したら、どちらも書かない)。
+  - 直す・取り消す・元に戻すは `UPDATE … WHERE id = ? AND version = ?` とし、変わった行が0なら 409 `conflict`。
+  - 直すとき、今の日本時間の日付が `order_start` 以降で、値段・期間・保有日数のどれかが変わったら `edited_after_start = 1` にする。
+  - 履歴の `changes` には、変わった欄だけを `[前, 後]` で入れる。
+- **結果の書き込み**(`POST /api/sim/results`): `sim_results` を全部消してから入れ直し、`sim_meta` を書く。これも1回の `batch()` で行う。
+
+### 14.6 土曜の判定(`stockportal.batch.sim`。週次の処理の手順5)
+`python -m stockportal.batch.sim --as-of YYYY-MM-DD [--no-write]`
+
+1. `GET /api/sim/export` で全部の行を取る(サービストークン。時間の上限30秒)。
+2. **バックアップ**: 取った中身を `data/sim/backup/sim_<YYYYMMDD>.json` に書く(一時ファイルに書いてから名前を変える)。新しい順に26週分を残し、それより古いものは消す。
+3. 取り消していない記録ごとに、`batch/evaluate/rules.py` の `simulate()` で判定する。推奨銘柄の成績と同じ関数を使う。
+   - `entry`・`stop`・`target`・`order_start`・`order_end`・`hold=hold_days`・`as_of=--as-of`。
+   - 日足は `batch/evaluate` の `DailyBars`(J-Quants のキャッシュ。調整前の値)。
+   - 結果に、判定に使った記録の `version` を `order_version` として添える。
+4. `POST /api/sim/results` で全件を書き戻す(`judged_at` は今、`as_of` は `--as-of`)。`--no-write` のときは書かずに、結果を標準出力に出すだけ。
+5. `data/sim/last.json` に `{"as_of", "judged_at", "count"}` を書く。週次の処理はこれで成否を見る(§4.4)。
+
+- 記録は多くても週に数件なので、数秒で終わる。
+- つながらないときは失敗にする(手順6 の `publish` はそのまま動く)。G-25 の「結果の判定」の日時が古いままになり、気づける。
+- `[cloud] enabled` が false のときは動かさない(`skipped`)。
+
+### 14.7 画面(`web/`)
+| ファイル | 中身 |
+|---|---|
+| `lib/sim.ts` | 計算(R:R・リスク%・リワード%・損失の見込み額・終値からの差。基本設計書 §6.11)、入力のチェック(Functions と同じ決まり。画面の中ですぐ出すため)、状態の決め方(取り消し → 「取り消し」、結果が無いか `order_version` が古い → 「判定待ち」、そうでなければ結果の `status`)、集計(基本設計書 §5.10 (2))、状態での絞り込み |
+| `lib/api.ts` | `/api/sim/*` の呼び出しと型を足す。書き込みは `fetch` に `method`・`Content-Type: application/json` を付ける |
+| `lib/components/SimForm.svelte` | 注文の入力(基本設計書 §5.11)。PC は右から出す枠(`dialog` 要素。幅 560px)、スマホ(768px 未満)は画面いっぱい。開くと `GET /api/sim/new` を呼ぶ |
+| `lib/components/SimDots.svelte` | 記録した時点の5つの丸と買いの数(G-21 の丸と同じ見た目) |
+| `lib/components/SimSwitch.svelte` | スマホの「判定表|買いシミュレーション」の切り替え(960px 未満だけ出す)。G-21 と G-25 の見出しの上に置く |
+| `routes/sim/+page.svelte` | G-25(基本設計書 §5.10) |
+| `routes/weekly/verdicts/+page.svelte` | 行を開いたところに「＋ 買いの注文を記録する」(最新の基準日のときだけ)。`GET /api/sim/orders` を読んで、取り消していない記録がある銘柄に「記録あり」。読めなくても判定表は出す |
+| `lib/nav.ts` | `NAV_GROUPS` に「シミュレーション」(買いシミュレーション `/sim`)を足す。`TAB_BAR` の「判定表」の `match` に `/sim` を足す |
+
+- 状態の札に「判定待ち」(中立の色)を足す(§14.2)。基本設計書 §5.10 (3) の札の一覧にも足した。
+- 記録・直す・取り消すが成功したら、`GET /api/sim/orders` を読み直す。
+- 409 `conflict` のときは入力の枠を閉じずに、基本設計書 §8 の文を出し、「開き直す」ボタンで今の記録を読み直す。
+- 409 `not_latest` のときは「判定表が新しい週に更新されました。開き直してください」。
+- 502・503 のときは、入力した値を残したまま基本設計書 §8 の文を出す。
+- 入力の途中の値は保存しない(閉じると消える)。
+
+### 14.8 クラウド版への書き出しと入れ方の追加
+- `publish`(§13.2)の書き出しに足すもの
+  - `calendar.json`: 営業日の一覧(1年前から、J-Quants から取れる約400日先まで)。`status_base.json` の週の一覧と同じ元から作る。
+  - `wrangler.toml` に `[[d1_databases]]`(`binding = "SIM_DB"`・`database_name = "stockportal-sim"`・`database_id`)、`migrations_dir`、`[vars]` の `SIM_CLIENT_ID` を足す。値は `config.toml` の `[cloud]` から入れる。
+  - 判定表の JSON には `close` が入る(§5.2)。
+- `config.toml` の `[cloud]` に足すもの: `sim_database_id`(D1 の ID。秘密ではない)、`sim_client_id`(サービストークンの Client ID)、`sim_base_url`(省略可)。
+- `.env` に足すもの: `CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`(サービストークン)。`CLOUDFLARE_API_TOKEN` には D1 の編集の権限を足す(表の作成と作り変えのため)。
+- `deploy/install.sh`: クラウド版に送る前に `wrangler d1 migrations apply stockportal-sim --remote` を動かす(まだ当てていない作り変えだけが当たる)。
+- **Cloudflare 側で本人が行う設定**(1回だけ。鍵はチャットに貼らず、`.env` に直接書く)
+  1. API トークンに「Account › D1 › Edit」を足す。
+  2. Zero Trust › Access › Service Auth で、サービストークン `stockportal-mac` を作る。Client ID と Client Secret を `.env` に書く。
+  3. ポータルの Access のアプリに、ポリシーを1つ足す(Action: Service Auth、Include: Service Token `stockportal-mac`)。
+  4. D1 のデータベースは `wrangler d1 create stockportal-sim` で作る(API トークンの権限を足したあとなら、こちらで動かせる)。出てきた ID を `config.toml` に書く。
+
+### 14.9 テスト
+| 対象 | やり方 |
+|---|---|
+| `cloud/lib/sim.js` | `cloud/test/sim.test.js`(`npm test`)。D1 の代わりに node の `node:sqlite`(メモリの中)で同じ表を作り、`prepare`・`bind`・`all`・`run`・`batch` だけをまねる。確かめること: 入力のチェックの全項目、既定の期間(平日の 8:59 と 9:00、金曜、祝日の前、年末年始)、最新でない基準日(409)、`version` の食い違い(409)、取り消しと元に戻す、`edited_after_start`、履歴の `changes`、呼んだ人の見分け方(本人・Mac・バッチ・知らないサービストークン)、`Origin` の確認、`snapshot` の判定のもと(食い違い・中立は `null`) |
+| `server/stockportal/api/sim.py` | `httpx.MockTransport` で、見出しの付け替え(Cookie を送らない・鍵を付ける)、`Origin` と `Content-Type` の確認、8KB の上限、`export`・`results` を取り次がない、つながらないときの 502、`enabled = false` の 503 |
+| `stockportal.batch.sim` | 作った日足と記録で、判定・`order_version`・取り消しを除くこと・バックアップの26週の残し方・`--no-write` |
+| 判定表の `close` | `test_api.py` に、日足のファイルがあるとき・無いとき(`null`)を足す |
+| `web/src/lib/sim.ts` | Vitest。計算(R:R の四捨五入)、入力のチェック、状態(判定待ち・取り消し)、集計(取り消しと判定できないものを除く)、絞り込み |
+| 通しの確認 | `wrangler pages dev`(手元の D1)で、PC とスマホの幅で記録・直す・取り消す・元に戻すを行い、土曜の判定を `--no-write` と書き込みありの両方で動かす。本番では、テスト用の記録を1件作って取り消す |
+
+### 14.10 未決・要確認
+1. D1 の `batch()` が、Pages Functions の無料プランの CPU 時間(1回 10ms)に収まるか。記録が数百件までなら収まる見込み。実装の最初に測る。
+2. Access のサービストークンの証明に `common_name` が入ることを、実物で確かめる(入らなければ、`CF-Access-Client-Id` を Functions の側で見る方法に変える)。
+3. 記録が増えたときに `GET /api/sim/orders` を全件返し続けてよいか(数年で数百件の見込み。1,000件を超えたら、ページに分けるかを決める)。
+
