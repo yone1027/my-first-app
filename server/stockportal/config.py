@@ -101,12 +101,20 @@ class CloudConfig:
 
     @property
     def sim_url(self) -> str:
-        """/api/sim/* を取り次ぐ先(§14.4)。既定は Pages の URL。"""
-        return (self.sim_base_url or f"https://{self.project}.pages.dev").rstrip("/")
+        """/api/sim/* を取り次ぐ先(§14.4)。サービストークンを付けて送るので、推し量らずに設定の値だけを使う。
+
+        Pages の URL はプロジェクト名と違うことがある(stockportal → stockportal-3i5)。
+        `https://<project>.pages.dev` を既定にすると、他人のサイトにトークンを送ってしまう(2026-12-04 に踏んだ)。
+        """
+        return self.sim_base_url.rstrip("/")
 
     @property
     def sim_enabled(self) -> bool:
-        return self.enabled and bool(self.sim_database_id and self.sim_client_id)
+        return (
+            self.enabled
+            and bool(self.sim_database_id and self.sim_client_id)
+            and self.sim_base_url.startswith("https://")
+        )
 
 
 @dataclass(frozen=True)
