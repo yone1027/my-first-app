@@ -7,25 +7,21 @@
   import { onMount } from 'svelte';
   import Cautions from '$lib/components/Cautions.svelte';
   import CardState from '$lib/components/CardState.svelte';
+  import SimForm from '$lib/components/SimForm.svelte';
+  import SimSwitch from '$lib/components/SimSwitch.svelte';
   import Tag from '$lib/components/Tag.svelte';
   import WeeklyTabs from '$lib/components/WeeklyTabs.svelte';
   import { shownDate, wantedDate } from '$lib/weekly';
   import { api, ApiFailure, type Dates, type MethodResult, type VerdictDetail, type VerdictRow, type Verdicts } from '$lib/api';
   import { dateShort, oku } from '$lib/format';
-  import { SEGMENT_LABEL, tradingViewUrl, VERDICT_LABEL, VERDICT_VARS } from '$lib/labels';
+  import { METHOD_INITIAL, SEGMENT_LABEL, tradingViewUrl, VERDICT_LABEL, VERDICT_VARS } from '$lib/labels';
   import {
     BUY_COUNTS, buyCount, compare, DEFAULT_FILTERS, filter, PAGE_SIZE, SORT_MODES, sortKeyFor,
     type Filters, type SortMode
   } from '$lib/verdicts';
+  import { recordedCodes } from '$lib/sim';
 
-  /** 丸の中の1文字(グランビル・決算・フラッグ・ボリンジャー・MACD)。 */
-  const INITIAL: Record<string, string> = {
-    granville: 'グ',
-    'earnings-breakout': '決',
-    'flag-pennant': 'フ',
-    'bollinger-bands': 'ボ',
-    macd: 'M'
-  };
+  const INITIAL = METHOD_INITIAL;
   const VERDICT_CHOICES = ['buy', 'neutral', 'sell', 'unknown', 'conflict'];
 
   const wanted = $derived(wantedDate(page.url.searchParams.get('date')));
@@ -43,8 +39,31 @@
   // 絞り込みは、広い画面では開いたまま、スマホでは畳んでおく(一覧をすぐ見られるように。2026-10-19)
   let filtersOpen = $state(true);
 
+  // 買いシミュレーション(基本設計書 §5.4 (4))。記録が読めなくても判定表は出す
+  let recorded = $state<Set<string>>(new Set());
+  let simOff = $state(false);
+  let recording = $state<string | null>(null);
+  let toast = $state<string | null>(null);
+  const isLatest = $derived(!!data && !!dates?.latest && data.date === dates.latest);
+
+  async function loadRecorded() {
+    try {
+      recorded = recordedCodes((await api.simOrders()).orders);
+    } catch (e) {
+      simOff = e instanceof ApiFailure && e.body?.error === 'sim_disabled';
+    }
+  }
+
+  function recordedNow() {
+    recording = null;
+    toast = '記録しました。結果は土曜に判定します';
+    setTimeout(() => (toast = null), 3000);
+    loadRecorded();
+  }
+
   onMount(() => {
     filtersOpen = window.innerWidth >= 1100;
+    loadRecorded();
   });
 
   $effect(() => {
@@ -186,6 +205,7 @@
   }
 </script>
 
+<SimSwitch at="verdicts" />
 <WeeklyTabs {dates} date={shownDate(data?.date, wanted, dates)} tab="verdicts" counts={{ verdicts: data?.rows.length ?? null }} />
 <CardState error={failure} />
 
@@ -296,7 +316,7 @@
           <li class:open={openCode === row.code}>
             <button type="button" class="line" onclick={() => open(row.code)} aria-expanded={openCode === row.code}>
               <span class="name">
-                <span class="code">{row.code}</span><b>{row.name}</b>
+                <span class="code">{row.code}</span><b>{row.name}</b>{#if recorded.has(row.code)}<span class="rec">記録あり</span>{/if}
                 <small>{SEGMENT_LABEL[row.market] ?? row.market} ・ {oku(row.market_cap_oku)}億円</small>
               </span>
               <span class="dots">
@@ -311,6 +331,16 @@
 
             {#if openCode === row.code}
               <div class="detail">
+                {#if !simOff}
+                  <div class="sim-act">
+                    {#if isLatest}
+                      <button type="button" class="primary" onclick={() => (recording = row.code)}>＋ 買いの注文を記録する</button>
+                      <p class="muted">指値・損切り・目標を入れて、その後どうなるかを記録します。いま見えている判定と局面も一緒に残ります。</p>
+                    {:else}
+                      <p class="muted">買いの注文は、最新の基準日の判定表でだけ記録できます。</p>
+                    {/if}
+                  </div>
+                {/if}
                 <div class="phases">
                   {#each data.methods as m}
                     {@const basis = basisOf(m.key, row.v[m.key]?.[0])}
@@ -400,6 +430,11 @@
     </section>
   {/if}
 
+  {#if recording}
+    <SimForm mode={{ kind: 'new', code: recording }} onclose={() => (recording = null)} onsaved={(o) => (o ? recordedNow() : (recording = null))} />
+  {/if}
+  {#if toast}<p class="toast" role="status">{toast}</p>{/if}
+
   <p class="muted source">TechnicalAnalysis の一括分析(土曜 3:00 に自動実行)。対象は基準日時点の {data.universe_count} 銘柄。</p>
   <Cautions />
 {/if}
@@ -472,6 +507,15 @@
   li.open .chev { transform: rotate(90deg); }
   @media (prefers-reduced-motion: reduce) { .chev { transition: none; } }
 
+  .rec { display: inline-block; margin-left: 8px; font-size: 11px; font-weight: 700; color: var(--accent); background: var(--accent-soft); border-radius: var(--pill); padding: 0 8px; vertical-align: 2px; }
+  .sim-act { display: flex; align-items: center; gap: 8px 16px; flex-wrap: wrap; background: var(--surface); border-radius: var(--radius-s); padding: 12px 14px; }
+  .sim-act p { margin: 0; flex: 1 1 260px; }
+  .sim-act .primary { background: var(--accent); color: #fff; border-color: var(--accent); font-weight: 700; padding: 0 20px; }
+  .toast {
+    position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 60;
+    background: var(--text); color: #fff; border-radius: var(--pill); padding: 10px 20px; font-size: 14px; margin: 0;
+  }
+  @media (max-width: 767px) { .toast { bottom: 96px; } }
   .detail { padding: 4px 12px 14px; display: grid; gap: 10px; overflow-wrap: anywhere; }
   .phases { display: grid; gap: 6px; }
   .ph { display: grid; grid-template-columns: 170px auto minmax(0, 1fr); gap: 10px; align-items: center; background: var(--surface); border-radius: var(--radius-s); padding: 8px 12px; }

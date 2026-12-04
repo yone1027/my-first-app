@@ -78,3 +78,14 @@ def test_export_matches_the_api(cfg, needs_real_data, tmp_path):
     base = json.loads((out / "status_base.json").read_text(encoding="utf-8"))
     assert base["week_ends"] == sorted(base["week_ends"])
     assert set(base) >= {"delayed_after", "schedule", "market", "weekly", "week_ends"}
+
+
+def test_wrangler_toml_binds_the_sim_database_only_when_set(cfg):
+    off = tomllib.loads(deploy.wrangler_toml(cfg))
+    assert "d1_databases" not in off and "SIM_CLIENT_ID" not in off["vars"]
+    cloud = dataclasses.replace(cfg.cloud, enabled=True, sim_database_id="db-id", sim_client_id="abc.access")
+    parsed = tomllib.loads(deploy.wrangler_toml(dataclasses.replace(cfg, cloud=cloud)))
+    assert parsed["vars"]["SIM_CLIENT_ID"] == "abc.access"
+    assert parsed["d1_databases"] == [
+        {"binding": "SIM_DB", "database_name": "stockportal-sim", "database_id": "db-id", "migrations_dir": "migrations"}
+    ]

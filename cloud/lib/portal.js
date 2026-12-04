@@ -178,27 +178,33 @@ const decodeJson = (text) => JSON.parse(new TextDecoder().decode(b64url(text)));
  * getKeys(team) は、チームの公開鍵(JWK の配列)を返す関数。
  */
 export async function verifyAccess(token, env, getKeys, nowSeconds = Math.floor(Date.now() / 1000)) {
+  return (await accessClaims(token, env, getKeys, nowSeconds)) !== null;
+}
+
+/** verifyAccess と同じ確かめ方で、通ったら証明の中身(メールアドレスなど)を返す。通らなければ null。 */
+export async function accessClaims(token, env, getKeys, nowSeconds = Math.floor(Date.now() / 1000)) {
   const team = env?.ACCESS_TEAM;
   const aud = env?.ACCESS_AUD;
-  if (!team || !aud || !token) return false;
+  if (!team || !aud || !token) return null;
   const parts = token.split('.');
-  if (parts.length !== 3) return false;
+  if (parts.length !== 3) return null;
   let header;
   let payload;
   try {
     header = decodeJson(parts[0]);
     payload = decodeJson(parts[1]);
   } catch {
-    return false;
+    return null;
   }
-  if (header.alg !== 'RS256') return false;
+  if (header.alg !== 'RS256') return null;
   const audiences = Array.isArray(payload.aud) ? payload.aud : [payload.aud];
-  if (!audiences.includes(aud)) return false;
-  if (payload.iss !== `https://${team}.cloudflareaccess.com`) return false;
-  if (typeof payload.exp !== 'number' || payload.exp <= nowSeconds) return false;
+  if (!audiences.includes(aud)) return null;
+  if (payload.iss !== `https://${team}.cloudflareaccess.com`) return null;
+  if (typeof payload.exp !== 'number' || payload.exp <= nowSeconds) return null;
   const keys = await getKeys(team);
   const jwk = keys.find((k) => k.kid === header.kid);
-  if (!jwk) return false;
+  if (!jwk) return null;
   const key = await crypto.subtle.importKey('jwk', jwk, { name: 'RSASSA-PKCS1-v1_5', hash: 'SHA-256' }, false, ['verify']);
-  return crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64url(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+  const ok = await crypto.subtle.verify('RSASSA-PKCS1-v1_5', key, b64url(parts[2]), new TextEncoder().encode(`${parts[0]}.${parts[1]}`));
+  return ok ? payload : null;
 }

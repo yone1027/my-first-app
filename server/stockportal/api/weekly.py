@@ -2,6 +2,8 @@
 
 from __future__ import annotations
 
+import logging
+
 from fastapi import APIRouter, Request
 
 from ..errors import NoData, NoSuchDate
@@ -9,6 +11,8 @@ from ..readers.cache import FileNotFound
 from ..readers.candidates import METHOD_FILTERS
 from ..readers.evaluation import summarize
 from ..readers.screen import METHODS
+
+log = logging.getLogger(__name__)
 
 router = APIRouter(prefix="/api/weekly", tags=["weekly"])
 
@@ -72,7 +76,13 @@ def verdicts(request: Request, date: str) -> dict:
         failed = []
 
     excluded = {row["code"] for row in failed}
-    rows = [row for row in table.rows if row["code"] not in excluded]
+    # 基準日の終値を添える(買いシミュレーションの入力で使う。§5.2)。読めなければ null
+    try:
+        closes = svc.closes.closes(date)
+    except (OSError, ValueError) as exc:
+        log.warning("%s の終値を読めませんでした: %s", date, exc)
+        closes = {}
+    rows = [{**row, "close": closes.get(row["code"])} for row in table.rows if row["code"] not in excluded]
 
     return {
         "date": date,

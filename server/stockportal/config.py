@@ -94,6 +94,19 @@ class CloudConfig:
     access_team: str
     access_aud: str
     env_file: Path
+    # 買いシミュレーション(詳細設計書 §14)。D1 の ID とサービストークンの Client ID(Secret は .env)
+    sim_database_id: str = ""
+    sim_client_id: str = ""
+    sim_base_url: str = ""
+
+    @property
+    def sim_url(self) -> str:
+        """/api/sim/* を取り次ぐ先(§14.4)。既定は Pages の URL。"""
+        return (self.sim_base_url or f"https://{self.project}.pages.dev").rstrip("/")
+
+    @property
+    def sim_enabled(self) -> bool:
+        return self.enabled and bool(self.sim_database_id and self.sim_client_id)
 
 
 @dataclass(frozen=True)
@@ -188,6 +201,9 @@ def load(path: Path | None = None) -> Config:
             access_aud=str(cloud.get("access_aud", "")),
             # 既定は portal_data の隣の .env(/Users/yone/StockPortal/.env)
             env_file=Path(str(cloud.get("env_file", "") or Path(paths["portal_data"]).expanduser().parent / ".env")).expanduser(),
+            sim_database_id=str(cloud.get("sim_database_id", "")),
+            sim_client_id=str(cloud.get("sim_client_id", "")),
+            sim_base_url=str(cloud.get("sim_base_url", "")),
         ),
         source=path,
     )

@@ -25,7 +25,9 @@ from .aggregate.sources.jquants import FetchError, fetch_pages, load_api_key
 log = logging.getLogger("stockportal.weekly")
 
 CUTOFF = clock(17, 0)
-STEPS = ("candidates", "weekly_picks", "aggregate", "evaluate", "publish")
+STEPS = ("candidates", "weekly_picks", "aggregate", "evaluate", "sim", "publish")
+# 設定に無い手順の時間の上限(分)。sim は 2026-12-03 に足したので、古い設定には無い
+DEFAULT_TIMEOUT_MINUTES = {"sim": 10}
 
 
 @dataclass
@@ -139,7 +141,7 @@ def run_step(cfg: config.Config, as_of: str, name: str, record: RunRecord) -> st
     write_status(cfg, record)
 
     command, cwd = step_command(cfg, as_of, name)
-    limit = cfg.batch.step_timeout_minutes.get(name, 120) * 60
+    limit = cfg.batch.step_timeout_minutes.get(name, DEFAULT_TIMEOUT_MINUTES.get(name, 120)) * 60
     log.info("手順 %s を始めます: %s(作業フォルダ %s)", name, " ".join(command), cwd)
 
     with destination.open("w", encoding="utf-8") as fh:
@@ -176,6 +178,8 @@ def step_command(cfg: config.Config, as_of: str, name: str) -> tuple[list[str], 
         return ([sys.executable, "-m", "stockportal.batch.aggregate", "--as-of", as_of], Path(__file__).resolve().parents[2])
     if name == "evaluate":
         return ([sys.executable, "-m", "stockportal.batch.evaluate", "--as-of", as_of], Path(__file__).resolve().parents[2])
+    if name == "sim":
+        return ([sys.executable, "-m", "stockportal.batch.sim", "--as-of", as_of], Path(__file__).resolve().parents[2])
     if name == "publish":
         return ([sys.executable, "-m", "stockportal.batch.publish", "--as-of", as_of], Path(__file__).resolve().parents[2])
     raise ValueError(name)
@@ -198,6 +202,14 @@ def step_succeeded(cfg: config.Config, as_of: str, name: str) -> bool:
             return False
     if name == "evaluate":
         path = cfg.paths.portal_data / "evaluation" / "picks.json"
+        if not path.exists():
+            return False
+        try:
+            return json.loads(path.read_text(encoding="utf-8")).get("as_of") == as_of
+        except (OSError, json.JSONDecodeError):
+            return False
+    if name == "sim":
+        path = cfg.paths.portal_data / "sim" / "last.json"
         if not path.exists():
             return False
         try:
@@ -242,8 +254,8 @@ def run(cfg: config.Config, as_of: str, only: str | None, wait: bool) -> RunReco
     write_status(cfg, record)
 
     for name in targets:
-        if name == "publish" and not cfg.cloud.enabled:
-            # クラウド版を使わない設定では動かさない(§13)
+        if (name == "publish" and not cfg.cloud.enabled) or (name == "sim" and not cfg.cloud.sim_enabled):
+            # クラウド版を使わない設定では動かさない(§13・§14.6)
             step = record.step(name)
             step.status = "skipped"
             step.started_at = step.finished_at = now_text()

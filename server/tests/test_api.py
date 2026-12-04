@@ -44,7 +44,8 @@ def test_verdicts_returns_every_row_and_no_score(client, needs_real_data):
     ]
     # 合計点・総合判定・買い判定の数は返さない(D3)
     row = body["rows"][0]
-    assert set(row) == {"code", "name", "market", "s33", "market_cap_oku", "v"}
+    # close は基準日の終値(買いシミュレーションの入力で使う。2026-12-03)
+    assert set(row) == {"code", "name", "market", "s33", "market_cap_oku", "v", "close"}
     for banned in ("score", "total", "buy_count", "overall"):
         assert banned not in row
 
