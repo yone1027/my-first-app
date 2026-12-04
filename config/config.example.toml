@@ -71,7 +71,8 @@ project = "stockportal"          # Pages のプロジェクト名(https://stockp
 access_team = ""                 # Cloudflare Access のチーム名(<team>.cloudflareaccess.com の <team>)
 access_aud = ""                  # Access のアプリの AUD タグ。空なら、クラウドの API はすべて 403 を返す
 # env_file = "/Users/yone/StockPortal/.env"   # CLOUDFLARE_API_TOKEN と CLOUDFLARE_ACCOUNT_ID(既定は portal_data の隣)
-# 買いシミュレーション(詳細設計書 §14)。両方が入っているときだけ使える
+# 買いシミュレーション(詳細設計書 §14)。3つとも入っているときだけ使える
 sim_database_id = ""             # D1 stockportal-sim の ID(秘密ではない)
 sim_client_id = ""               # Access のサービストークン stockportal-mac の Client ID。Secret は .env の CF_ACCESS_CLIENT_SECRET
-# sim_base_url = ""              # /api/sim/* を取り次ぐ先。既定は https://<project>.pages.dev
+sim_base_url = ""                # /api/sim/* を取り次ぐ先(例 https://stockportal-3i5.pages.dev)。https:// で始まること。
+                                 # プロジェクト名から推し量らない(名前と URL が違うと、他人のサイトにトークンを送る)

@@ -83,7 +83,8 @@ def test_export_matches_the_api(cfg, needs_real_data, tmp_path):
 def test_wrangler_toml_binds_the_sim_database_only_when_set(cfg):
     off = tomllib.loads(deploy.wrangler_toml(cfg))
     assert "d1_databases" not in off and "SIM_CLIENT_ID" not in off["vars"]
-    cloud = dataclasses.replace(cfg.cloud, enabled=True, sim_database_id="db-id", sim_client_id="abc.access")
+    cloud = dataclasses.replace(cfg.cloud, enabled=True, sim_database_id="db-id", sim_client_id="abc.access",
+                                sim_base_url="https://example-3i5.pages.dev")
     parsed = tomllib.loads(deploy.wrangler_toml(dataclasses.replace(cfg, cloud=cloud)))
     assert parsed["vars"]["SIM_CLIENT_ID"] == "abc.access"
     assert parsed["d1_databases"] == [
