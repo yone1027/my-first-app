@@ -24,7 +24,8 @@ def sim_cfg(cfg, tmp_path):
     env = tmp_path / ".env"
     env.write_text(ENV, encoding="utf-8")
     cloud = dataclasses.replace(
-        cfg.cloud, enabled=True, project="example", env_file=env, sim_database_id="db", sim_client_id="abc.access"
+        cfg.cloud, enabled=True, project="example", env_file=env, sim_database_id="db", sim_client_id="abc.access",
+        sim_base_url="https://example-3i5.pages.dev/"
     )
     paths = dataclasses.replace(cfg.paths, portal_data=tmp_path / "data")
     return dataclasses.replace(cfg, cloud=cloud, paths=paths)
@@ -60,7 +61,7 @@ def test_relay_adds_the_token_and_drops_browser_headers(sim_cfg):
     )
     assert r.status_code == 201
     assert r.json() == {"id": "x"}
-    assert seen["url"] == "https://example.pages.dev/api/sim/orders"
+    assert seen["url"] == "https://example-3i5.pages.dev/api/sim/orders"
     h = seen["headers"]
     assert h["cf-access-client-id"] == "abc.access"
     assert h["cf-access-client-secret"] == "s3cret"
@@ -127,6 +128,14 @@ def test_relay_is_off_without_the_settings(cfg, sim_cfg, tmp_path):
     assert relay_client(off, lambda req: json_reply()).get("/api/sim/orders").status_code == 503
     no_key = dataclasses.replace(sim_cfg, cloud=dataclasses.replace(sim_cfg.cloud, env_file=tmp_path / "none.env"))
     assert relay_client(no_key, lambda req: json_reply()).get("/api/sim/orders").json() == {"error": "sim_disabled"}
+    # 送り先はプロジェクト名から推し量らない。書いていなければ、どこにもトークンを送らない(2026-12-04)
+    sent = []
+    for url in ("", "http://example-3i5.pages.dev"):
+        no_url = dataclasses.replace(sim_cfg, cloud=dataclasses.replace(sim_cfg.cloud, sim_base_url=url))
+        assert not no_url.cloud.sim_enabled
+        res = relay_client(no_url, lambda req: sent.append(req) or json_reply()).get("/api/sim/orders")
+        assert res.status_code == 503
+    assert sent == []
 
 
 def test_other_api_still_refuses_writes(sim_cfg):

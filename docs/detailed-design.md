@@ -1,6 +1,6 @@
 # 株価ポータル 詳細設計書(草案)
 
-- 版: 草案 v0.17(2026-12-03)
+- 版: 草案 v0.18(2026-12-04)
 - 変更履歴
   - v0.1 作成
   - v0.2 スプリント1の確定作業(1)。技術スタック(§2)を確定し、この Mac の実測(§2.1)と採用しなかった案(§2.2)を追記。判定ラベルの正本を `verdicts.csv` に確定し実測値に差し替え(§7.1)、売買代金の集計範囲を確定(§6.4)、`period` の既定を `13w` に、業種の太字を上位3と下位3に(§5.2・§5.6)。§12.3 を「確認してほしいこと」から「決定・反映済み」に書き換えた
@@ -18,6 +18,7 @@
   - v0.15 画面の見た目とレイアウトを作り直した(基本設計書 v0.14)。左のメニュー・下のタブバー・今週のまとめ(`/`)・判定表の1行の一覧と買いの数の並べ替え・書体の同梱・色の `accent` を足した(§8.1・§8.2・§8.6・§8.9)
   - v0.16 株数の目安の資金を保存しないようにした(2026-11-30。§8.1・§8.8)
   - v0.17 買いシミュレーション(基本設計書 v0.16 の G-25・§5.11・§7.3)の作りを追加した(§14)。記録は D1 に置き、読み書きはクラウド版の Pages Functions だけが行う。Mac のポータルはそこへ取り次ぐ。週次の処理に手順5 `sim` を足し、`publish` を手順6 にした(§4)。判定表の行に基準日の終値 `close` を足した(§5.2)
+  - v0.18 取り次ぎ先 `sim_base_url` を必須にした(§14.4・§14.8・§14.10)。本番に入れたとき、既定の `https://<project>.pages.dev`(`stockportal.pages.dev`)が他人のサイトで、サービストークンを付けた要求を1回送ってしまったため
   - v0.12 株式分割の直後に J-Quants の `MktCap` が分割の比率を二重にかけた値になることへの備えを、PER の時価総額に足した(§6.6)。`to=` が同じキャッシュが複数あるときは範囲の長いものを読むようにした(§6.1)
 - もとにした文書
   - 基本設計書 [docs/basic-design.md](basic-design.md) v0.8
@@ -1431,7 +1432,7 @@ CREATE TABLE sim_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- judged_at
 | `[cloud] enabled` が false | 503 | `{"error": "sim_disabled"}`(Mac のポータルが返す。画面は記録のボタンを出さない) |
 
 ### 14.4 Mac のポータルの取り次ぎ(`server/stockportal/api/sim.py`)
-- `/api/sim/{path}` の `GET`・`POST`・`PATCH` を、`[cloud] sim_base_url`(既定は `https://<project>.pages.dev`)の同じ URL へ、`httpx` でそのまま送る。応答の状態と本文をそのまま返す。
+- `/api/sim/{path}` の `GET`・`POST`・`PATCH` を、`[cloud] sim_base_url`(必須。`https://` で始まること)の同じ URL へ、`httpx` でそのまま送る。応答の状態と本文をそのまま返す。
   - 付ける見出し: `CF-Access-Client-Id`・`CF-Access-Client-Secret`(`.env` の `CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`)と、`X-Sim-Via: mac`。
   - ブラウザから来た見出しは、`Content-Type` 以外は送らない。Cookie も送らない。
   - 時間の上限は10秒。つながらない・時間切れは 502 `sim_unreachable`。
@@ -1512,7 +1513,7 @@ CREATE TABLE sim_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- judged_at
   - `calendar.json`: 営業日の一覧(1年前から、J-Quants から取れる約400日先まで)。`status_base.json` の週の一覧と同じ元から作る。
   - `wrangler.toml` に `[[d1_databases]]`(`binding = "SIM_DB"`・`database_name = "stockportal-sim"`・`database_id`)、`migrations_dir`、`[vars]` の `SIM_CLIENT_ID` を足す。値は `config.toml` の `[cloud]` から入れる。
   - 判定表の JSON には `close` が入る(§5.2)。
-- `config.toml` の `[cloud]` に足すもの: `sim_database_id`(D1 の ID。秘密ではない)、`sim_client_id`(サービストークンの Client ID)、`sim_base_url`(省略可)。
+- `config.toml` の `[cloud]` に足すもの: `sim_database_id`(D1 の ID。秘密ではない)、`sim_client_id`(サービストークンの Client ID)、`sim_base_url`(取り次ぎ先。必須)。3つがそろい、`sim_base_url` が `https://` で始まるときだけ使える。Pages の URL はプロジェクト名と違うことがある(`stockportal` → `stockportal-3i5`)ので、プロジェクト名から推し量らない。
 - `.env` に足すもの: `CF_ACCESS_CLIENT_ID`・`CF_ACCESS_CLIENT_SECRET`(サービストークン)。`CLOUDFLARE_API_TOKEN` には D1 の編集の権限を足す(表の作成と作り変えのため)。
 - 送り出し(`publish` の `deploy()`。`install.sh` からも週次の処理からも通る)は、`wrangler pages deploy` の前に `wrangler d1 migrations apply stockportal-sim --remote` を動かす(まだ当てていない作り変えだけが当たる。確認を求めないよう `CI=true`)。
 - **Cloudflare 側で本人が行う設定**(1回だけ。鍵はチャットに貼らず、`.env` に直接書く)
@@ -1536,5 +1537,6 @@ CREATE TABLE sim_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL);  -- judged_at
 2. **書き込み**: `wrangler pages dev`(手元の D1)で、記録・直す・ほかの端末との食い違い(409。履歴は増えない)・入力のチェック・別のサイトからの書き込み(403)を確かめた。`UPDATE` が当たったときだけ履歴を書く `changes()` も、D1 の `batch()` の中で効いた。本番の D1 では、まだ書き込んでいない(テストの記録を残さないため)。
 3. **土曜の判定**: プレビューに対して `--no-write` で動かし、`export` を取ってバックアップを書けることを確かめた。
 4. 無料プランの CPU 時間(1回 10ms)は、記録が数百件までなら収まる見込み。件数が増えたら測る。
-5. 記録が増えたときに `GET /api/sim/orders` を全件返し続けてよいか(数年で数百件の見込み。1,000件を超えたら、ページに分けるかを決める)。
+5. **本番に入れたとき(2026-12-04)**: 取り次ぎ先の既定を `https://<project>.pages.dev` にしていたため、本番では `https://stockportal.pages.dev`(他人のサイト)に、サービストークンを付けた `GET /api/sim/orders` を1回送った。応答が JSON でなかったので 502 になり、気づいた。すぐに `sim_base_url` を設定して止め、既定をなくした(`sim_base_url` が無ければ使えない)。送ってしまったトークンの Secret は作り直す。設定したあとは、本番の取り次ぎで記録を読めた(200)。
+6. 記録が増えたときに `GET /api/sim/orders` を全件返し続けてよいか(数年で数百件の見込み。1,000件を超えたら、ページに分けるかを決める)。
 
